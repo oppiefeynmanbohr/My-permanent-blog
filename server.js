@@ -388,7 +388,7 @@ app.use(async (req, res, next) => {
   } catch (err) { return res.status(503).send('Membership verification unavailable. Please try again.'); }
 });
 app.get('/welcome', (req,res) => {
-  res.set('Cache-Control','no-store').send('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="4;url=/membership.html"><title>Lee Roby</title></head><body style="background:#0a0a0a;color:white;text-align:center;padding:15vh 20px;font-family:Georgia"><p>Created by</p><h1>Lee Roby</h1><p>© 2026 Lee Roby. All rights reserved.</p><a style="color:#e2c39a" href="/membership.html">Continue to membership</a></body></html>');
+  res.set('Cache-Control','no-store').send('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="15;url=/membership.html"><title>Lee Roby</title></head><body style="background:#0a0a0a;color:white;text-align:center;padding:15vh 20px;font-family:Georgia;user-select:none" oncopy="return false" oncontextmenu="return false"><p>Created by</p><h1>Lee Roby</h1><p>© 2026 Lee Roby. All rights reserved.</p><p style="font-size:1.1rem;color:#e2c39a">Copyright protected — No unauthorized copying or reproduction.</p><p>All original writings are protected by copyright. No copying or redistribution without written permission, except as permitted by law.</p><a style="color:#e2c39a" href="/membership.html">Continue to membership</a></body></html>');
 });
 app.get('/membership-admin', (req,res) => {
   if (!isAdminAuthenticated(req)) return res.redirect('/admin');
