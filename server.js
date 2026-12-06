@@ -268,6 +268,7 @@ function dbGet(sql, params = []) {
 async function initDatabase() {
   await dbRun(createTableSql);
   await dbRun(createUsersSql);
+  await dbRun('CREATE TABLE IF NOT EXISTS paid_memberships (user_id INTEGER PRIMARY KEY REFERENCES users(id), expires_at INTEGER NOT NULL)');
   const columns = await dbAll('PRAGMA table_info(entries)');
   const names = columns.map(c => c.name);
   if (!names.includes('published')) await dbRun('ALTER TABLE entries ADD COLUMN published INTEGER NOT NULL DEFAULT 0');
@@ -369,6 +370,49 @@ async function initDatabase() {
 app.use(express.json({ limit: '100mb' }));
 app.use(express.urlencoded({ extended: true, limit: '100mb' }));
 app.use(loadUserSession);
+ 
+// Membership enforcement runs before static files and application routes.
+app.use(async (req, res, next) => {
+  try {
+    const p = decodeURIComponent(req.path).toLowerCase().replace(/\/+$/, '') || '/';
+    const publicPages = new Set(['/membership.html','/login','/login.html','/reset-password','/reset-password.html','/logout','/admin','/admin.html','/membership-admin','/support','/support.html','/investors.html','/future-profits.html','/stock-certificate.html','/sponsors.html','/mission.html','/welcome','/style.css','/global-nav.js','/favicon.ico']);
+    if (publicPages.has(p) || /^\/api\/(auth|admin)(\/|$)/.test(p) || (p === '/api/settings' && req.method === 'GET')) return next();
+    res.set('Cache-Control','no-store');
+    if (isAdminAuthenticated(req)) return next();
+    const user = req._userSession;
+    const membership = user && await dbGet('SELECT expires_at FROM paid_memberships WHERE user_id = ?', [user.userId]);
+    if (membership && Number(membership.expires_at) > Date.now()) return next();
+    if (p.startsWith('/api/')) return res.status(402).json({error:'Active paid membership required.'});
+    if (p === '/') return res.redirect('/welcome');
+    return res.redirect('/membership.html');
+  } catch (err) { return res.status(503).send('Membership verification unavailable. Please try again.'); }
+});
+app.get('/welcome', (req,res) => {
+  res.set('Cache-Control','no-store').send('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="4;url=/membership.html"><title>Lee Roby</title></head><body style="background:#0a0a0a;color:white;text-align:center;padding:15vh 20px;font-family:Georgia"><p>Created by</p><h1>Lee Roby</h1><p>© 2026 Lee Roby. All rights reserved.</p><a style="color:#e2c39a" href="/membership.html">Continue to membership</a></body></html>');
+});
+app.get('/membership-admin', (req,res) => {
+  if (!isAdminAuthenticated(req)) return res.redirect('/admin');
+  const nonce = randomToken(24);
+  res.cookie('membership_csrf',nonce,{httpOnly:true,sameSite:'strict',secure:true});
+  res.set('Cache-Control','no-store').send('<!doctype html><html><head><title>Membership approvals</title></head><body><h1>Approve verified membership payments</h1><p>Confirm receipt in Cash App or Venmo before granting access.</p><form method="post" action="/membership-admin"><input type="hidden" name="csrf" value="'+nonce+'"><label>Exact account username <input name="username" required></label><select name="months"><option value="1">1 month ($4)</option><option value="12">12 months ($48)</option></select><button>Grant membership</button></form></body></html>');
+});
+app.post('/membership-admin', async (req,res) => {
+  if (!isAdminAuthenticated(req)) return res.sendStatus(403);
+  if (!req.body.csrf || req.body.csrf !== parseCookies(req).membership_csrf) return res.sendStatus(403);
+  const months = Number(req.body.months);
+  if (![1,12].includes(months)) return res.sendStatus(400);
+  try {
+    const user = await dbGet('SELECT id FROM users WHERE username = ?', [String(req.body.username || '').trim()]);
+    if (!user) return res.status(404).send('Account not found.');
+    const current = await dbGet('SELECT expires_at FROM paid_memberships WHERE user_id = ?', [user.id]);
+    const expiry = new Date(Math.max(Date.now(), Number(current?.expires_at || 0)));
+    expiry.setUTCDate(expiry.getUTCDate()+ (months === 1 ? 30 : 365));
+    await dbRun('INSERT INTO paid_memberships (user_id, expires_at) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET expires_at=excluded.expires_at',[user.id,expiry.getTime()]);
+    res.clearCookie('membership_csrf',{secure:true,sameSite:'strict',httpOnly:true});
+    res.send('Membership granted. <a href="/membership-admin">Return to approvals</a>');
+  } catch (err) { res.status(500).send('Unable to grant membership.'); }
+});
+
 
 app.get('/app.js', (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
