@@ -380,6 +380,11 @@ app.use(async (req, res, next) => {
     res.set('Cache-Control','no-store');
     if (isAdminAuthenticated(req)) return next();
     const user = req._userSession;
+    const ownerEmail = String(process.env.OWNER_EMAIL || '').trim().toLowerCase();
+    if (user && ownerEmail) {
+      const ownerAccount = await dbGet('SELECT id FROM users WHERE LOWER(email) = ?', [ownerEmail]);
+      if (ownerAccount && String(ownerAccount.id) === String(user.userId)) return next();
+    }
     const membership = user && await dbGet('SELECT expires_at FROM paid_memberships WHERE user_id = ?', [user.userId]);
     if (membership && Number(membership.expires_at) > Date.now()) return next();
     if (p.startsWith('/api/')) return res.status(402).json({error:'Active paid membership required.'});
@@ -689,6 +694,7 @@ app.post('/api/auth/signup', async (req, res) => {
     const hash = hashPassword(password, salt);
     const createdAt = new Date().toISOString();
     const normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail === String(process.env.OWNER_EMAIL || '').trim().toLowerCase()) return res.status(403).json({ error: 'This email is reserved for the existing owner account.' });
     const normalizedSignature = signature.trim().toLowerCase();
     await dbRun(
       'INSERT INTO users (username, email, full_name, signature, signature_image, password_hash, password_salt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
