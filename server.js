@@ -853,7 +853,9 @@ app.post('/api/grammar-check', async (req, res) => {
 app.get('/api/auth/session', async (req, res) => {
   const user = getUserFromRequest(req);
   if (user) {
-    return res.json({ authenticated: true, username: user.username, userId: user.userId });
+    const account = await dbGet('SELECT email FROM users WHERE id = ?', [user.userId]);
+    const configured = String(process.env.OWNER_EMAIL || '').trim().toLowerCase();
+    return res.json({ authenticated: true, username: user.username, userId: user.userId, ownerConfigured: Boolean(configured), ownerMatch: Boolean(configured && account && String(account.email).trim().toLowerCase() === configured), membershipRevision: 'owner-check-v2' });
   }
   return res.json({ authenticated: false });
 });
