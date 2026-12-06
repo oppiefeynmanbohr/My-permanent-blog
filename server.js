@@ -269,6 +269,7 @@ async function initDatabase() {
   await dbRun(createTableSql);
   await dbRun(createUsersSql);
   await dbRun('CREATE TABLE IF NOT EXISTS paid_memberships (user_id INTEGER PRIMARY KEY REFERENCES users(id), expires_at INTEGER NOT NULL)');
+  await dbRun('CREATE TABLE IF NOT EXISTS membership_browsers (token_hash TEXT PRIMARY KEY, payer_id INTEGER NOT NULL REFERENCES users(id))');
   const columns = await dbAll('PRAGMA table_info(entries)');
   const names = columns.map(c => c.name);
   if (!names.includes('published')) await dbRun('ALTER TABLE entries ADD COLUMN published INTEGER NOT NULL DEFAULT 0');
@@ -394,7 +395,21 @@ app.use(async (req, res, next) => {
       if (ownerAccount && String(ownerAccount.id) === String(user.userId)) return next();
     }
     const membership = user && await dbGet('SELECT expires_at FROM paid_memberships WHERE user_id = ?', [user.userId]);
-    if (membership && Number(membership.expires_at) > Date.now()) return next();
+    const browserToken = parseCookies(req).membership_browser || '';
+    const browserHash = /^[a-f0-9]{64}$/.test(browserToken) ? crypto.createHash('sha256').update(browserToken).digest('hex') : '';
+    if (membership && Number(membership.expires_at) > Date.now()) {
+      const linked = browserHash && await dbGet('SELECT payer_id FROM membership_browsers WHERE token_hash = ?', [browserHash]);
+      if (!linked || String(linked.payer_id) !== String(user.userId)) {
+        const token = crypto.randomBytes(32).toString('hex');
+        await dbRun('INSERT INTO membership_browsers (token_hash, payer_id) VALUES (?, ?)', [crypto.createHash('sha256').update(token).digest('hex'), user.userId]);
+        appendSetCookie(res, 'membership_browser=' + token + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000');
+      }
+      return next();
+    }
+    if (user && browserHash) {
+      const browserMembership = await dbGet('SELECT p.expires_at FROM membership_browsers b JOIN paid_memberships p ON p.user_id = b.payer_id WHERE b.token_hash = ?', [browserHash]);
+      if (browserMembership && Number(browserMembership.expires_at) > Date.now()) return next();
+    }
     if (p.startsWith('/api/')) return res.status(402).json({error:'Active paid membership required.'});
     if (p === '/') return res.redirect('/welcome');
     return res.redirect('/membership.html');
