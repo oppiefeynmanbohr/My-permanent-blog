@@ -665,3 +665,5 @@ button:hover {
 @media (max-width: 700px) { .header-business-actions { justify-content: flex-start; margin-left: 0; width: 100%; gap: 5px; } .header-business-actions .support-button { min-height: 44px; padding: 8px 7px; font-size: clamp(.65rem, 2.5vw, .85rem); } }
 
 .header-business-actions .support-button:hover, .header-business-actions .support-button:focus-visible { background: #0c4090; color: #fff; }
+
+.header-business-actions .mission-button, .header-top .mission-button { background: linear-gradient(135deg,#2563a6,#17477b); border-color:#17477b; color:#fff; }
