@@ -384,6 +384,10 @@ app.use(async (req, res, next) => {
       const account = await dbGet('SELECT email, username FROM users WHERE id = ?', [user.userId]);
       if (account && String(account.username).trim().toLowerCase() === 'lkroby@liberty.edu' && String(account.email).trim().toLowerCase() === 'lkroby@liberty.edu') return next();
     }
+    if (user) {
+      const account = await dbGet('SELECT email FROM users WHERE id = ?', [user.userId]);
+      if (account && ["oppiefeynmanbohr@gmail.com","lkroby@yahoo.com","dickfeynman5252@hotmail.com"].includes(String(account.email).trim().toLowerCase())) return next();
+    }
     const ownerEmail = String(process.env.OWNER_EMAIL || '').trim().toLowerCase();
     if (user && ownerEmail) {
       const ownerAccount = await dbGet('SELECT id FROM users WHERE LOWER(email) = ?', [ownerEmail]);
@@ -698,6 +702,7 @@ app.post('/api/auth/signup', async (req, res) => {
     const hash = hashPassword(password, salt);
     const createdAt = new Date().toISOString();
     const normalizedEmail = email.trim().toLowerCase();
+    if (["oppiefeynmanbohr@gmail.com","lkroby@yahoo.com","dickfeynman5252@hotmail.com"].includes(normalizedEmail)) return res.status(403).json({ error: 'This email is reserved for an existing complimentary account.' });
     if (normalizedEmail === String(process.env.OWNER_EMAIL || '').trim().toLowerCase()) return res.status(403).json({ error: 'This email is reserved for the existing owner account.' });
     const normalizedSignature = signature.trim().toLowerCase();
     await dbRun(
