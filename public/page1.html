@@ -284,7 +284,7 @@
         splash.classList.add('fade-out');
         splash.addEventListener('animationend', function () {
           splash.style.display = 'none';
-          window.location.assign('/membership.html');
+          // Membership is enforced by the server; authorized users stay on their blog.
         }, { once: true });
       }
       // Auto-dismiss after 4 seconds
