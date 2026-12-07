@@ -21,21 +21,21 @@ panel.style.cssText='pointer-events:auto;margin:24px 4px 0;padding:12px 6px;bord
 const heading=document.createElement('h2');heading.textContent='My To-Do List';heading.style.cssText='font-size:17px;text-align:center;margin:0 0 12px;color:white;';
 const list=document.createElement('div'),form=document.createElement('form'),input=document.createElement('input'),add=document.createElement('button'),status=document.createElement('div');
 input.placeholder='Type a task…';input.setAttribute('aria-label','New task');input.maxLength=500;input.required=true;input.style.cssText='width:100%;box-sizing:border-box;padding:8px;border:1px solid #a9bdd8;border-radius:5px;color:#fff;background:#172d4e;font:inherit;';
-add.type='submit';add.textContent='+ Add Task';add.style.cssText='width:100%;margin-top:6px;padding:7px;border:1px solid #a9bdd8;border-radius:5px;background:#244a79;color:white;cursor:pointer;font:inherit;';
+add.type='submit';add.textContent='+ Add';add.style.cssText='width:auto;margin-top:3px;padding:4px;border:1px solid #a9bdd8;border-radius:5px;background:#244a79;color:white;cursor:pointer;font:inherit;';
 status.setAttribute('role','status');status.style.cssText='font-size:11px;color:#dbeafe;margin-top:8px;';
 function save(){try{localStorage.setItem(key,JSON.stringify(tasks));status.textContent='Saved in this browser';}catch{status.textContent='Unable to save in this browser';}}
 function render(){list.replaceChildren();tasks.forEach((task,i)=>{
 const row=document.createElement('div'),check=document.createElement('input'),edit=document.createElement('textarea'),del=document.createElement('button');
-row.style.cssText='display:flex;align-items:flex-start;gap:4px;margin:8px 0;';
-check.type='checkbox';check.checked=task.done;check.setAttribute('aria-label','Mark task '+(i+1)+' complete');check.style.cssText='accent-color:#72cfa1;flex:none;margin-top:7px;';
-edit.value=task.text;edit.rows=2;edit.maxLength=500;edit.setAttribute('aria-label','Edit task '+(i+1));edit.style.cssText='min-width:0;flex:1;resize:vertical;background:#ffffff12;color:white;border:1px solid #ffffff40;border-radius:4px;padding:4px;font:inherit;'+(task.done?'text-decoration:line-through;opacity:.7;':'');
+row.style.cssText='display:flex;align-items:flex-start;gap:3px;margin:2px 0;';
+check.type='checkbox';check.checked=task.done;check.setAttribute('aria-label','Mark task '+(i+1)+' complete');check.style.cssText='accent-color:#72cfa1;flex:none;margin-top:5px;';
+edit.value=task.text;edit.rows=1;edit.maxLength=500;edit.setAttribute('aria-label','Edit task '+(i+1));edit.style.cssText='min-width:0;flex:1;resize:none;overflow:hidden;background:#ffffff12;color:white;border:1px solid #ffffff40;border-radius:4px;padding:3px;font:inherit;'+(task.done?'text-decoration:line-through;opacity:.7;':'');
 check.addEventListener('change',()=>{task.done=check.checked;edit.style.textDecoration=task.done?'line-through':'none';edit.style.opacity=task.done?'.7':'1';save();});
-edit.addEventListener('input',()=>{task.text=edit.value;save();});
+function fit(){edit.style.height='auto';edit.style.height=edit.scrollHeight+'px';} edit.addEventListener('input',()=>{task.text=edit.value;fit();save();}); edit.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();input.focus();}});
 del.type='button';del.textContent='×';del.setAttribute('aria-label','Delete task '+(i+1));del.style.cssText='background:transparent;color:white;border:0;cursor:pointer;font-size:18px;padding:2px;';del.addEventListener('click',()=>{tasks.splice(i,1);save();render();});
-row.append(check,edit,del);list.append(row);
+row.append(check,edit,del);list.append(row);requestAnimationFrame(fit);
 });}
 form.append(input,add);form.addEventListener('submit',e=>{e.preventDefault();const value=input.value.trim();if(!value)return;tasks.push({text:value,done:false});input.value='';save();render();input.focus();});
-panel.append(heading,list,form,status);el.append(panel);render();
+input.placeholder='Type task, press Enter';panel.append(heading,list,form,status);el.append(panel);render();
 }
 mountTodo();
 
