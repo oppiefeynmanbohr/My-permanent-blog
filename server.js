@@ -391,6 +391,31 @@ app.post('/owner-bible-data',bibleGuard,async(req,res)=>{try{if(!req.is('applica
 
 async function ultraTables(){await dbRun('CREATE TABLE IF NOT EXISTS ultra_memberships (user_id INTEGER PRIMARY KEY, expires_at INTEGER NOT NULL)');await dbRun('CREATE TABLE IF NOT EXISTS ultra_bible_studies (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, topic TEXT NOT NULL, category TEXT NOT NULL, notes TEXT NOT NULL)');}
 async function ultraGuard(req,res,next){res.set('Cache-Control','no-store');try{const u=req._userSession;if(!u)return res.sendStatus(403);await ultraTables();const m=await dbGet('SELECT u.expires_at AS ultra_expiry,p.expires_at AS standard_expiry FROM ultra_memberships u JOIN paid_memberships p ON p.user_id=u.user_id WHERE u.user_id=?',[u.userId]);if(!m||Number(m.ultra_expiry)<=Date.now()||Number(m.standard_expiry)<=Date.now())return res.sendStatus(403);next();}catch(e){res.sendStatus(503);}}
+
+// Azure Speech credentials remain server-side. Conservative daily character budget per account.
+async function bibleSpeech(req,res){
+ const key=process.env.AZURE_SPEECH_KEY,region=process.env.AZURE_SPEECH_REGION;
+ if(!key||!region||!/^[a-z0-9]+$/.test(region))return res.status(503).json({error:'Professional narration is not configured yet.'});
+ if(!req.is('application/json'))return res.sendStatus(415);
+ const {text,voice,rate}=req.body||{};
+ if(typeof text!=='string'||!text.trim()||text.length>4000||!['en-US-JennyNeural','en-US-GuyNeural','en-US-AriaNeural','en-US-DavisNeural'].includes(voice)||!['-25%','0%','+25%'].includes(rate))return res.sendStatus(400);
+ try{
+ const uid=req._userSession.userId,day=new Date().toISOString().slice(0,10);
+ await dbRun('CREATE TABLE IF NOT EXISTS bible_speech_usage (user_id INTEGER NOT NULL, day TEXT NOT NULL, chars INTEGER NOT NULL, PRIMARY KEY(user_id,day))');
+ await dbRun('INSERT INTO bible_speech_usage(user_id,day,chars) VALUES(?,?,0) ON CONFLICT(user_id,day) DO NOTHING',[uid,day]);
+ const limit=20000;
+ const result=await dbRun('UPDATE bible_speech_usage SET chars=chars+? WHERE user_id=? AND day=? AND chars+?<=?',[text.length,uid,day,text.length,limit]);
+ // Require a confirmed atomic reservation before making a billable request.
+ if(Number(result?.changes??result?.rowsAffected??0)!==1)return res.status(429).json({error:'Daily narration allowance reached or unavailable.'});
+ const escaped=text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+ const ssml='<speak version="1.0" xml:lang="en-US"><voice name="'+voice+'"><prosody rate="'+rate+'">'+escaped+'</prosody></voice></speak>';
+ const upstream=await fetch('https://'+region+'.tts.speech.microsoft.com/cognitiveservices/v1',{method:'POST',headers:{'Ocp-Apim-Subscription-Key':key,'Content-Type':'application/ssml+xml','X-Microsoft-OutputFormat':'audio-24khz-48kbitrate-mono-mp3'},body:ssml,signal:AbortSignal.timeout(25000)});
+ if(!upstream.ok)return res.status(502).json({error:'Microsoft narration unavailable.'});
+ res.set('Content-Type','audio/mpeg');res.set('Cache-Control','no-store');res.send(Buffer.from(await upstream.arrayBuffer()));
+ }catch(e){res.status(503).json({error:'Professional narration temporarily unavailable.'});}
+}
+app.post('/owner-bible-speech',bibleGuard,bibleSpeech);
+app.post('/ultra-bible-speech',ultraGuard,bibleSpeech);
 app.get('/ultra-bible',ultraGuard,(req,res)=>res.sendFile(path.join(__dirname,'ultra-bible.html')));
 app.get('/ultra-bible-data',ultraGuard,async(req,res)=>{try{res.json(await dbAll('SELECT id,topic,category,notes FROM ultra_bible_studies WHERE user_id=? ORDER BY id DESC',[req._userSession.userId]));}catch(e){res.sendStatus(500);}});
 app.post('/ultra-bible-data',ultraGuard,async(req,res)=>{try{if(!req.is('application/json'))return res.sendStatus(415);const {id,topic,category,notes}=req.body;const uid=req._userSession.userId;if(typeof topic!=='string'||!topic.trim()||topic.length>500||typeof category!=='string'||category.length>100||typeof notes!=='string'||notes.length>200000)return res.sendStatus(400);if(id!==null&&id!==undefined){if(!Number.isSafeInteger(id))return res.sendStatus(400);await dbRun('UPDATE ultra_bible_studies SET topic=?,category=?,notes=? WHERE id=? AND user_id=?',[topic,category,notes,id,uid]);}else await dbRun('INSERT INTO ultra_bible_studies (user_id,topic,category,notes) VALUES (?,?,?,?)',[uid,topic,category,notes]);res.json({ok:true});}catch(e){res.sendStatus(500);}});
