@@ -7,6 +7,11 @@ services:
     buildCommand: npm install
     startCommand: node server.js
     envVars:
+      # Azure Speech credentials are managed privately in Render.
+      - key: AZURE_SPEECH_KEY
+        sync: false
+      - key: AZURE_SPEECH_REGION
+        sync: false
       - key: NODE_ENV
         value: production
       - key: PORT
