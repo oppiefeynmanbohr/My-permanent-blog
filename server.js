@@ -394,8 +394,9 @@ async function ultraGuard(req,res,next){res.set('Cache-Control','no-store');try{
 
 // Azure Speech credentials remain server-side. Conservative daily character budget per account.
 async function bibleSpeech(req,res){
- const key=process.env.AZURE_SPEECH_KEY,region=process.env.AZURE_SPEECH_REGION;
- if(!key||!region||!/^[a-z0-9]+$/.test(region))return res.status(503).json({error:'Professional narration is not configured yet.'});
+ const key=String(process.env.AZURE_SPEECH_KEY||'').trim(),region=String(process.env.AZURE_SPEECH_REGION||'').trim().toLowerCase();
+ if(!key||!region)return res.status(503).json({error:'Missing Render environment variable(s): '+[!key?'AZURE_SPEECH_KEY':'',!region?'AZURE_SPEECH_REGION':''].filter(Boolean).join(', ')+'. Save and deploy the web service.'});
+ if(!/^[a-z0-9]+$/.test(region))return res.status(503).json({error:'AZURE_SPEECH_REGION must contain only the region code, for example canadacentral.'});
  if(!req.is('application/json'))return res.sendStatus(415);
  const {text,voice,rate}=req.body||{};
  if(typeof text!=='string'||!text.trim()||text.length>4000||!['en-US-JennyNeural','en-US-GuyNeural','en-US-AriaNeural','en-US-DavisNeural'].includes(voice)||!['-25%','0%','+25%'].includes(rate))return res.sendStatus(400);
