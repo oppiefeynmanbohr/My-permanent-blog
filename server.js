@@ -376,7 +376,7 @@ app.use(loadUserSession);
 app.use(async (req, res, next) => {
   try {
     const p = decodeURIComponent(req.path).toLowerCase().replace(/\/+$/, '') || '/';
-    const publicPages = new Set(['/membership.html','/login','/login.html','/reset-password','/reset-password.html','/logout','/admin','/admin.html','/admin.js','/membership-admin','/support','/support.html','/investors.html','/future-profits.html','/stock-certificate.html','/sponsors.html','/mission.html','/welcome','/journal-preview','/style.css','/global-nav.js','/favicon.ico']);
+    const publicPages = new Set(['/arcade.html','/membership.html','/login','/login.html','/reset-password','/reset-password.html','/logout','/admin','/admin.html','/admin.js','/membership-admin','/support','/support.html','/investors.html','/future-profits.html','/stock-certificate.html','/sponsors.html','/mission.html','/welcome','/journal-preview','/style.css','/global-nav.js','/favicon.ico']);
     if (publicPages.has(p) || /^\/api\/(auth|admin)(\/|$)/.test(p) || (p === '/api/settings' && req.method === 'GET')) return next();
     res.set('Cache-Control','no-store');
     if (isAdminAuthenticated(req)) return next();
