@@ -372,6 +372,23 @@ app.use(express.json({ limit: '100mb' }));
 app.use(express.urlencoded({ extended: true, limit: '100mb' }));
 app.use(loadUserSession);
  
+// Private Bible study: never authorize through paid membership or browser tokens.
+async function bibleOwner(req) {
+  const user=req._userSession;
+  if(!user)return false;
+  const account=await dbGet('SELECT id, email, username FROM users WHERE id = ?', [user.userId]);
+  if(!account)return false;
+  const email=String(account.email||'').trim().toLowerCase();
+  const configured=String(process.env.OWNER_EMAIL||'').trim().toLowerCase();
+  return (configured && email===configured) || (String(account.id)==='4' && email==='lkroby@liberty.edu' && String(account.username).trim().toLowerCase()===email);
+}
+app.get('/owner-bible-access',async(req,res)=>{res.set('Cache-Control','no-store');try{res.json({allowed:!!(await bibleOwner(req))});}catch(e){res.json({allowed:false});}});
+async function bibleGuard(req,res,next){res.set('Cache-Control','no-store');try{if(!(await bibleOwner(req)))return res.sendStatus(403);next();}catch(e){res.sendStatus(503);}}
+app.get('/owner-bible',bibleGuard,(req,res)=>res.sendFile(path.join(__dirname,'owner-bible.html')));
+async function bibleTable(){await dbRun('CREATE TABLE IF NOT EXISTS owner_bible_studies (id INTEGER PRIMARY KEY, topic TEXT NOT NULL, category TEXT NOT NULL, notes TEXT NOT NULL)');}
+app.get('/owner-bible-data',bibleGuard,async(req,res)=>{try{await bibleTable();res.json(await dbAll('SELECT id, topic, category, notes FROM owner_bible_studies ORDER BY id DESC'));}catch(e){res.sendStatus(500);}});
+app.post('/owner-bible-data',bibleGuard,async(req,res)=>{try{if(!req.is('application/json'))return res.sendStatus(415);const {id,topic,category,notes}=req.body;if(typeof topic!=='string'||!topic.trim()||topic.length>500||typeof category!=='string'||category.length>100||typeof notes!=='string'||notes.length>200000)return res.sendStatus(400);await bibleTable();if(id!==null&&id!==undefined){if(!Number.isSafeInteger(id))return res.sendStatus(400);await dbRun('UPDATE owner_bible_studies SET topic=?,category=?,notes=? WHERE id=?',[topic,category,notes,id]);}else await dbRun('INSERT INTO owner_bible_studies (topic,category,notes) VALUES (?,?,?)',[topic,category,notes]);res.json({ok:true});}catch(e){res.sendStatus(500);}});
+
 // Membership enforcement runs before static files and application routes.
 app.use(async (req, res, next) => {
   try {
