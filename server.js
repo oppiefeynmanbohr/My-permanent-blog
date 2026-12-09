@@ -389,6 +389,13 @@ async function bibleTable(){await dbRun('CREATE TABLE IF NOT EXISTS owner_bible_
 app.get('/owner-bible-data',bibleGuard,async(req,res)=>{try{await bibleTable();res.json(await dbAll('SELECT id, topic, category, notes FROM owner_bible_studies ORDER BY id DESC'));}catch(e){res.sendStatus(500);}});
 app.post('/owner-bible-data',bibleGuard,async(req,res)=>{try{if(!req.is('application/json'))return res.sendStatus(415);const {id,topic,category,notes}=req.body;if(typeof topic!=='string'||!topic.trim()||topic.length>500||typeof category!=='string'||category.length>100||typeof notes!=='string'||notes.length>200000)return res.sendStatus(400);await bibleTable();if(id!==null&&id!==undefined){if(!Number.isSafeInteger(id))return res.sendStatus(400);await dbRun('UPDATE owner_bible_studies SET topic=?,category=?,notes=? WHERE id=?',[topic,category,notes,id]);}else await dbRun('INSERT INTO owner_bible_studies (topic,category,notes) VALUES (?,?,?)',[topic,category,notes]);res.json({ok:true});}catch(e){res.sendStatus(500);}});
 
+async function ultraTables(){await dbRun('CREATE TABLE IF NOT EXISTS ultra_memberships (user_id INTEGER PRIMARY KEY, expires_at INTEGER NOT NULL)');await dbRun('CREATE TABLE IF NOT EXISTS ultra_bible_studies (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, topic TEXT NOT NULL, category TEXT NOT NULL, notes TEXT NOT NULL)');}
+async function ultraGuard(req,res,next){res.set('Cache-Control','no-store');try{const u=req._userSession;if(!u)return res.sendStatus(403);await ultraTables();const m=await dbGet('SELECT u.expires_at AS ultra_expiry,p.expires_at AS standard_expiry FROM ultra_memberships u JOIN paid_memberships p ON p.user_id=u.user_id WHERE u.user_id=?',[u.userId]);if(!m||Number(m.ultra_expiry)<=Date.now()||Number(m.standard_expiry)<=Date.now())return res.sendStatus(403);next();}catch(e){res.sendStatus(503);}}
+app.get('/ultra-bible',ultraGuard,(req,res)=>res.sendFile(path.join(__dirname,'ultra-bible.html')));
+app.get('/ultra-bible-data',ultraGuard,async(req,res)=>{try{res.json(await dbAll('SELECT id,topic,category,notes FROM ultra_bible_studies WHERE user_id=? ORDER BY id DESC',[req._userSession.userId]));}catch(e){res.sendStatus(500);}});
+app.post('/ultra-bible-data',ultraGuard,async(req,res)=>{try{if(!req.is('application/json'))return res.sendStatus(415);const {id,topic,category,notes}=req.body;const uid=req._userSession.userId;if(typeof topic!=='string'||!topic.trim()||topic.length>500||typeof category!=='string'||category.length>100||typeof notes!=='string'||notes.length>200000)return res.sendStatus(400);if(id!==null&&id!==undefined){if(!Number.isSafeInteger(id))return res.sendStatus(400);await dbRun('UPDATE ultra_bible_studies SET topic=?,category=?,notes=? WHERE id=? AND user_id=?',[topic,category,notes,id,uid]);}else await dbRun('INSERT INTO ultra_bible_studies (user_id,topic,category,notes) VALUES (?,?,?,?)',[uid,topic,category,notes]);res.json({ok:true});}catch(e){res.sendStatus(500);}});
+app.get('/ultra-bible-access',ultraGuard,(req,res)=>res.json({allowed:true}));
+
 // Membership enforcement runs before static files and application routes.
 app.use(async (req, res, next) => {
   try {
@@ -442,13 +449,13 @@ app.get('/membership-admin', (req,res) => {
   if (!isAdminAuthenticated(req)) return res.redirect('/admin');
   const nonce = randomToken(24);
   res.cookie('membership_csrf',nonce,{httpOnly:true,sameSite:'strict',secure:true});
-  res.set('Cache-Control','no-store').send('<!doctype html><html><head><title>Membership approvals</title></head><body><h1>Approve verified membership payments</h1><p>Confirm receipt in Cash App or Venmo before granting access.</p><form method="post" action="/membership-admin"><input type="hidden" name="csrf" value="'+nonce+'"><label>Exact account username <input name="username" required></label><select name="months"><option value="1">1 month ($4)</option><option value="12">12 months ($48)</option></select><button>Grant membership</button></form></body></html>');
+  res.set('Cache-Control','no-store').send('<!doctype html><html><head><title>Membership approvals</title></head><body><h1>Approve verified membership payments</h1><p>Confirm receipt in Cash App or Venmo before granting access.</p><form method="post" action="/membership-admin"><input type="hidden" name="csrf" value="'+nonce+'"><label>Exact account username <input name="username" required></label><select name="months"><option value="1">1 month ($4)</option><option value="12">12 months ($48)</option></select><label>Plan <select name="plan"><option value="standard">Standard</option><option value="ultra">Ultra ($5 monthly; select 1 month)</option></select></label><button>Grant membership</button></form></body></html>');
 });
 app.post('/membership-admin', async (req,res) => {
   if (!isAdminAuthenticated(req)) return res.sendStatus(403);
   if (!req.body.csrf || req.body.csrf !== parseCookies(req).membership_csrf) return res.sendStatus(403);
   const months = Number(req.body.months);
-  if (![1,12].includes(months)) return res.sendStatus(400);
+  if (![1,12].includes(months) || (req.body.plan==='ultra' && months!==1)) return res.sendStatus(400);
   try {
     const user = await dbGet('SELECT id FROM users WHERE username = ?', [String(req.body.username || '').trim()]);
     if (!user) return res.status(404).send('Account not found.');
@@ -456,6 +463,7 @@ app.post('/membership-admin', async (req,res) => {
     const expiry = new Date(Math.max(Date.now(), Number(current?.expires_at || 0)));
     expiry.setUTCDate(expiry.getUTCDate()+ (months === 1 ? 30 : 365));
     await dbRun('INSERT INTO paid_memberships (user_id, expires_at) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET expires_at=excluded.expires_at',[user.id,expiry.getTime()]);
+    if(req.body.plan==='ultra'){await ultraTables();const old=await dbGet('SELECT expires_at FROM ultra_memberships WHERE user_id=?',[user.id]);const end=Math.max(Date.now(),Number(old?.expires_at||0))+30*86400000;await dbRun('INSERT INTO ultra_memberships (user_id,expires_at) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET expires_at=excluded.expires_at',[user.id,end]);}
     res.clearCookie('membership_csrf',{secure:true,sameSite:'strict',httpOnly:true});
     res.send('Membership granted. <a href="/membership-admin">Return to approvals</a>');
   } catch (err) { res.status(500).send('Unable to grant membership.'); }
