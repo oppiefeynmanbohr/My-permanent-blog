@@ -136,7 +136,7 @@ summary{color:var(--ink);font-weight:650;cursor:pointer}
 #game-page.board-fullscreen:has(.music-player:not([hidden])) .board-panel{width:min(100%,max(210px,calc(100dvh - 215px)))}
 </style>
 <main id="game-page">
-  <header><h1>Reversi</h1><div class="header-actions"><a class="book-button" href="/page1">Back to Blog</a><a class="book-button" href="#strategy" id="strategy-link">Strategy</a><a class="book-button" href="#champions" id="champions-link">Champions</a><button class="book-button" id="fullscreen" type="button" aria-pressed="false">Full screen</button><button class="book-button" id="add-music" type="button">Add music</button><button id="restart">New game</button></div></header>
+  <header><h1>Reversi</h1><div class="header-actions"><a class="book-button" href="/page1" data-back-to-blog>Back to Blog</a><a class="book-button" href="#strategy" id="strategy-link">Strategy</a><a class="book-button" href="#champions" id="champions-link">Champions</a><button class="book-button" id="fullscreen" type="button" aria-pressed="false">Full screen</button><button class="book-button" id="add-music" type="button">Add music</button><button id="restart">New game</button></div></header>
   <input id="music-file" type="file" multiple accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus" hidden>
   <div class="music-player" id="music-player" hidden>
     <span id="music-track" aria-live="polite"></span>
@@ -215,7 +215,7 @@ summary{color:var(--ink);font-weight:650;cursor:pointer}
   </div>
 </main>
 <main id="strategy-book" hidden>
-  <header><h1 tabindex="-1" id="book-title">Reversi Strategy Book</h1><div class="header-actions"><a class="book-button" href="#" id="return-game">Back to game</a><a class="book-button" href="/page1">Back to Blog</a></div></header>
+  <header><h1 tabindex="-1" id="book-title">Reversi Strategy Book</h1><div class="header-actions"><a class="book-button" href="#" id="return-game">Back to game</a><a class="book-button" href="/page1" data-back-to-blog>Back to Blog</a></div></header>
   <p>Use this guide to choose moves from the opening through the last empty squares. Board references use column letters and row numbers, just like the game.</p>
 
   <article>
@@ -294,6 +294,35 @@ const playlistLimit = 200;
 const queueMessage = document.querySelector('#queue-message');
 let musicUrl = null;
 let currentTrack = 0;
+const backToBlogLinks = document.querySelectorAll('[data-back-to-blog]');
+const blogMusicChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('myforeverblog-music') : null;
+const musicSource = crypto.randomUUID();
+
+function announceMusicState(playing) {
+  for (const link of backToBlogLinks) {
+    if (playing) {
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.title = 'Opens the blog while this tab keeps playing music';
+    } else {
+      link.removeAttribute('target');
+      link.removeAttribute('rel');
+      link.removeAttribute('title');
+    }
+  }
+  blogMusicChannel?.postMessage({ type: 'music-state', source: musicSource, playing });
+}
+
+blogMusicChannel?.addEventListener('message', ({ data }) => {
+  if (data?.type === 'request-music-state') announceMusicState(!musicAudio.paused);
+  if (data?.type === 'stop-blog-music') {
+    musicAudio.pause();
+    announceMusicState(false);
+  }
+});
+window.addEventListener('pagehide', () => announceMusicState(false));
+window.addEventListener('pageshow', () => announceMusicState(!musicAudio.paused));
+
 function musicNotice(message) {
   musicMessage.textContent = message;
   musicMessage.hidden = !message;
@@ -308,6 +337,7 @@ function clearMusic() {
   if (musicUrl) URL.revokeObjectURL(musicUrl);
   musicUrl = null;
   musicAudio.load();
+  announceMusicState(false);
 }
 function showQueue() {
   musicQueue.replaceChildren(...playlist.map((file,index) => {
@@ -333,6 +363,7 @@ function playTrack(index,autoplay=true) {
   if (!autoplay) return;
   musicAudio.play()?.catch(error => {
     if (musicUrl === selectedUrl && error.name !== 'AbortError') {
+      announceMusicState(false);
       musicNotice(error.name === 'NotAllowedError'
         ? 'Press Play to start the music.'
         : 'This track couldn’t play. Choose another track.');
@@ -360,9 +391,18 @@ musicQueue.addEventListener('change',() => playTrack(Number(musicQueue.value)));
 musicPrevious.addEventListener('click',() => playTrack(currentTrack-1));
 musicNext.addEventListener('click',() => playTrack(currentTrack+1));
 musicAudio.addEventListener('ended',() => playTrack(currentTrack+1));
-musicAudio.addEventListener('playing',() => musicNotice(''));
+musicAudio.addEventListener('playing',() => {
+  musicNotice('');
+  announceMusicState(true);
+});
+musicAudio.addEventListener('pause',() => {
+  if (musicAudio.paused) announceMusicState(false);
+});
 musicAudio.addEventListener('error',() => {
-  if (musicUrl && musicAudio.error) musicNotice('This track couldn’t play. Choose another track.');
+  if (musicUrl && musicAudio.error) {
+    announceMusicState(false);
+    musicNotice('This track couldn’t play. Choose another track.');
+  }
 });
 function clearPlaylist() {
   clearMusic();

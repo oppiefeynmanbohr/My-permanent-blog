@@ -1,6 +1,35 @@
 // Page-specific navigation remains in each page.
 (function(){
+function mountBlogMusicControl(){
+  const header=document.querySelector('.app-shell header');
+  if(!header||typeof BroadcastChannel!=='function'||document.getElementById('blog-music-stop'))return;
+  const channel=new BroadcastChannel('myforeverblog-music');
+  const playingSources=new Set();
+  const button=document.createElement('button');
+  button.id='blog-music-stop';
+  button.type='button';
+  button.className='support-button';
+  button.textContent='Stop music';
+  button.style.cssText='display:none;background:#1757bd;color:white;margin:6px 0;cursor:pointer';
+  (header.querySelector('.header-top')||header).append(button);
+  const refresh=()=>{button.style.display=playingSources.size?'inline-block':'none';};
+  channel.addEventListener('message',({data})=>{
+    if(data?.type!=='music-state'||typeof data.source!=='string')return;
+    if(data.playing)playingSources.add(data.source);
+    else playingSources.delete(data.source);
+    refresh();
+  });
+  button.addEventListener('click',()=>{
+    channel.postMessage({type:'stop-blog-music'});
+    playingSources.clear();
+    refresh();
+  });
+  const requestState=()=>channel.postMessage({type:'request-music-state'});
+  window.addEventListener('pageshow',requestState);
+  requestState();
+}
 function init(){
+mountBlogMusicControl();
 if(!document.querySelector('.app-shell')||document.getElementById('blog-side-clock'))return;
 const el=document.createElement('aside');el.id='blog-side-clock';el.setAttribute('aria-label','Local date and time');
 el.style.cssText='position:fixed;left:0;top:110px;width:max(0px,calc((100vw - 1120px)/2));padding:8px 4px;box-sizing:border-box;text-align:center;color:white;pointer-events:none;z-index:1;font-family:Georgia,serif;text-shadow:0 2px 8px #000;';
