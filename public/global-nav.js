@@ -28,8 +28,25 @@ function mountBlogMusicControl(){
   window.addEventListener('pageshow',requestState);
   requestState();
 }
+function mountPrintBlogsLink(){
+  if(!/^\/(?:page[1-6](?:\.html)?\/?)?$/i.test(window.location.pathname))return;
+  const entries=document.querySelector('.entries-section');
+  if(!entries||document.getElementById('print-saved-blogs'))return;
+  const link=document.createElement('a');
+  link.id='print-saved-blogs';
+  link.className='support-button';
+  link.href='/print-blogs.html';
+  link.target='_blank';
+  link.rel='noopener';
+  link.textContent='Print saved blogs';
+  link.style.cssText='display:inline-block;background:#1757bd;color:white;margin:0 0 10px';
+  const list=entries.querySelector('#entries-list');
+  if(list)list.before(link);
+  else entries.prepend(link);
+}
 function init(){
 mountBlogMusicControl();
+mountPrintBlogsLink();
 if(!document.querySelector('.app-shell')||document.getElementById('blog-side-clock'))return;
 const el=document.createElement('aside');el.id='blog-side-clock';el.setAttribute('aria-label','Local date and time');
 el.style.cssText='position:fixed;left:0;top:110px;width:max(0px,calc((100vw - 1120px)/2));padding:8px 4px;box-sizing:border-box;text-align:center;color:white;pointer-events:none;z-index:1;font-family:Georgia,serif;text-shadow:0 2px 8px #000;';

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Print Saved Blogs | My Forever Blog</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #edf2f8; color: #152b43; font: 16px system-ui, sans-serif; }
+main { width: min(100% - 24px, 850px); margin: 24px auto; }
+.screen { background: white; padding: clamp(14px, 4vw, 30px); border-radius: 10px; }
+h1 { margin: .4em 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+button, .back { background: #1757bd; color: white; border: 0; border-radius: 6px; padding: 8px 12px; font: inherit; text-decoration: none; cursor: pointer; }
+button:disabled { opacity: .48; cursor: default; }
+#filter { display: block; width: 100%; margin-top: 5px; padding: 8px; border: 1px solid #91a4bb; border-radius: 5px; font: inherit; }
+#entries { list-style: none; padding: 0; }
+#entries > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid #d9e2ee; }
+.entry-option { display: flex; flex: 1 1 200px; align-items: start; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.entry-option small { display: block; color: #435c74; margin-top: 3px; }
+#paper { display: none; }
+@page { size: auto; margin: .65in; }
+@media print {
+  html, body { margin: 0; background: white; color: black; }
+  body { font: 11pt/1.45 Georgia, serif; }
+  main { width: auto; margin: 0; }
+  .screen { display: none !important; }
+  #paper { display: block; }
+  .print-entry { margin: 0 0 .23in; padding: 0 0 .16in; border-bottom: 1px solid #999; }
+  .print-entry:last-child { border-bottom: 0; }
+  .print-heading { break-after: avoid; }
+  .print-heading h2 { font-size: 15pt; margin: 0; overflow-wrap: anywhere; }
+  .print-date { margin: 0 0 .10in; color: #444; font-size: 9pt; }
+  .print-content { white-space: pre-wrap; overflow-wrap: anywhere; orphans: 3; widows: 3; }
+}
+</style>
+</head>
+<body>
+<main>
+  <section class="screen">
+    <a class="back" href="/page1">Back to Blog</a>
+    <h1>Print Saved Blogs</h1>
+    <label for="filter">Find an entry</label>
+    <input id="filter" type="search" placeholder="Search title, date, or text" disabled>
+    <div class="actions">
+      <button type="button" id="print-selected" disabled>Print selected</button>
+      <button type="button" id="print-all" disabled>Print all saved blogs</button>
+    </div>
+    <p id="status" role="status">Loading your saved blogs…</p>
+    <ul id="entries"></ul>
+  </section>
+  <section id="paper" aria-label="Print document"></section>
+</main>
+<script>
+(() => {
+  const list = document.getElementById('entries');
+  const paper = document.getElementById('paper');
+  const status = document.getElementById('status');
+  const filter = document.getElementById('filter');
+  const printAll = document.getElementById('print-all');
+  const printSelected = document.getElementById('print-selected');
+  const selected = new Set();
+  let entries = [];
+
+  const titleOf = entry => entry.title || 'Untitled blog entry';
+  const dateOf = entry => entry.timestamp || entry.created_at || '';
+
+  function updateStatus() {
+    printSelected.disabled = !selected.size;
+    status.textContent = entries.length ? selected.size + ' selected · ' + entries.length + ' saved'
+      : 'There are no saved blogs to print.';
+  }
+
+  function printEntries(items) {
+    if (!items.length) return;
+    paper.replaceChildren();
+    for (const entry of items) {
+      const article = document.createElement('article');
+      article.className = 'print-entry';
+      const header = document.createElement('header');
+      header.className = 'print-heading';
+      const title = document.createElement('h2');
+      title.textContent = titleOf(entry);
+      header.append(title);
+      const date = document.createElement('p');
+      date.className = 'print-date';
+      date.textContent = dateOf(entry);
+      header.append(date);
+      const content = document.createElement('div');
+      content.className = 'print-content';
+      content.textContent = entry.content || '';
+      article.append(header, content);
+      paper.append(article);
+    }
+    window.print();
+  }
+
+  function renderList() {
+    const query = filter.value.trim().toLowerCase();
+    list.replaceChildren();
+    for (const entry of entries) {
+      if (query && ![titleOf(entry), dateOf(entry), entry.content || ''].some(value => value.toLowerCase().includes(query))) continue;
+      const row = document.createElement('li');
+      const label = document.createElement('label');
+      label.className = 'entry-option';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = selected.has(entry.id);
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) selected.add(entry.id);
+        else selected.delete(entry.id);
+        updateStatus();
+      });
+      const summary = document.createElement('span');
+      summary.textContent = titleOf(entry);
+      const date = document.createElement('small');
+      date.textContent = dateOf(entry);
+      summary.append(date);
+      label.append(checkbox, summary);
+      const print = document.createElement('button');
+      print.type = 'button';
+      print.textContent = 'Print';
+      print.setAttribute('aria-label', 'Print ' + titleOf(entry));
+      print.addEventListener('click', () => printEntries([entry]));
+      row.append(label, print);
+      list.append(row);
+    }
+    updateStatus();
+    if (query && !list.childElementCount) status.textContent += ' · No matching entries';
+  }
+
+  filter.addEventListener('input', renderList);
+  printAll.addEventListener('click', () => printEntries(entries));
+  printSelected.addEventListener('click', () => printEntries(entries.filter(entry => selected.has(entry.id))));
+  window.addEventListener('afterprint', () => paper.replaceChildren());
+
+  fetch('/api/entries?include_archived=true&order=asc', { credentials: 'same-origin', cache: 'no-store' })
+    .then(response => {
+      if (!response.ok) throw new Error('Entries unavailable');
+      return response.json();
+    })
+    .then(rows => {
+      if (!Array.isArray(rows)) throw new Error('Invalid entry list');
+      entries = rows.filter(entry => entry.source !== 'calendar');
+      filter.disabled = !entries.length;
+      printAll.disabled = !entries.length;
+      renderList();
+    })
+    .catch(() => { status.textContent = 'Could not load your saved blogs. Check that you’re signed in, then refresh this page.'; });
+})();
+</script>
+</body>
+</html>
