@@ -402,6 +402,8 @@ async function bibleSpeech(req,res){
  const {text,voice,rate}=req.body||{};
  if(typeof text!=='string'||!text.trim()||text.length>4000||!['en-US-JennyNeural','en-US-GuyNeural','en-US-AriaNeural','en-US-DavisNeural'].includes(voice)||!['-25%','0%','+25%'].includes(rate))return res.sendStatus(400);
  try{
+ // Owner-only endpoint is already protected by bibleGuard; retain quota for Ultra customers.
+ if(req.path !== '/owner-bible-speech'){
  const uid=req._userSession.userId,day=new Date().toISOString().slice(0,10);
  await dbRun('CREATE TABLE IF NOT EXISTS bible_speech_usage (user_id INTEGER NOT NULL, day TEXT NOT NULL, chars INTEGER NOT NULL, PRIMARY KEY(user_id,day))');
  await dbRun('INSERT INTO bible_speech_usage(user_id,day,chars) VALUES(?,?,0) ON CONFLICT(user_id,day) DO NOTHING',[uid,day]);
@@ -409,6 +411,7 @@ async function bibleSpeech(req,res){
  const result=await dbRun('UPDATE bible_speech_usage SET chars=chars+? WHERE user_id=? AND day=? AND chars+?<=?',[text.length,uid,day,text.length,limit]);
  // Require a confirmed atomic reservation before making a billable request.
  if(Number(result?.changes??result?.rowsAffected??0)!==1)return res.status(429).json({error:'Daily narration allowance reached or unavailable.'});
+ }
  const escaped=text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
  const ssml='<speak version="1.0" xml:lang="en-US"><voice name="'+voice+'"><prosody rate="'+rate+'">'+escaped+'</prosody></voice></speak>';
  const upstream=await fetch('https://'+region+'.tts.speech.microsoft.com/cognitiveservices/v1',{method:'POST',headers:{'Ocp-Apim-Subscription-Key':key,'Content-Type':'application/ssml+xml','X-Microsoft-OutputFormat':'audio-24khz-48kbitrate-mono-mp3'},body:ssml,signal:AbortSignal.timeout(25000)});
