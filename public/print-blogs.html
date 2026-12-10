@@ -15,9 +15,12 @@ button, .back { background: #1757bd; color: white; border: 0; border-radius: 6px
 button:disabled { opacity: .48; cursor: default; }
 #filter { display: block; width: 100%; margin-top: 5px; padding: 8px; border: 1px solid #91a4bb; border-radius: 5px; font: inherit; }
 #entries { list-style: none; padding: 0; }
-#entries > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid #d9e2ee; }
-.entry-option { display: flex; flex: 1 1 200px; align-items: start; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
-.entry-option small { display: block; color: #435c74; margin-top: 3px; }
+#entries > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 10px 0; border-bottom: 1px solid #d9e2ee; }
+.entry-select { margin: 12px 0 0; width: 18px; height: 18px; }
+.entry-preview { min-width: 0; overflow-wrap: anywhere; }
+.entry-preview summary { cursor: pointer; padding: 7px 2px; font-weight: 650; }
+.entry-preview small { display: block; color: #435c74; margin-top: 3px; font-weight: 400; }
+.preview-content { white-space: pre-wrap; overflow-wrap: anywhere; background: #f2f6fb; border: 1px solid #d9e2ee; border-radius: 6px; padding: 12px; margin: 4px 0; max-height: 48vh; overflow: auto; }
 #paper { display: none; }
 @page { size: auto; margin: .65in; }
 @media print {
@@ -47,6 +50,7 @@ button:disabled { opacity: .48; cursor: default; }
       <button type="button" id="print-all" disabled>Print all saved blogs</button>
     </div>
     <p id="status" role="status">Loading your saved blogs…</p>
+    <p>Click a title to preview the entry. Check the boxes for the entries you want to print.</p>
     <ul id="entries"></ul>
   </section>
   <section id="paper" aria-label="Print document"></section>
@@ -60,6 +64,7 @@ button:disabled { opacity: .48; cursor: default; }
   const printAll = document.getElementById('print-all');
   const printSelected = document.getElementById('print-selected');
   const selected = new Set();
+  const expanded = new Set();
   let entries = [];
 
   const titleOf = entry => entry.title || 'Untitled blog entry';
@@ -101,28 +106,41 @@ button:disabled { opacity: .48; cursor: default; }
     for (const entry of entries) {
       if (query && ![titleOf(entry), dateOf(entry), entry.content || ''].some(value => value.toLowerCase().includes(query))) continue;
       const row = document.createElement('li');
-      const label = document.createElement('label');
-      label.className = 'entry-option';
+      const preview = document.createElement('details');
+      preview.className = 'entry-preview';
+      preview.open = expanded.has(entry.id);
+      preview.addEventListener('toggle', () => {
+        if (preview.open) expanded.add(entry.id);
+        else expanded.delete(entry.id);
+      });
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
+      checkbox.className = 'entry-select';
+      checkbox.setAttribute('aria-label', 'Select ' + titleOf(entry));
       checkbox.checked = selected.has(entry.id);
       checkbox.addEventListener('change', () => {
-        if (checkbox.checked) selected.add(entry.id);
-        else selected.delete(entry.id);
+        if (checkbox.checked) {
+          selected.add(entry.id);
+          expanded.add(entry.id);
+          preview.open = true;
+        } else selected.delete(entry.id);
         updateStatus();
       });
-      const summary = document.createElement('span');
+      const summary = document.createElement('summary');
       summary.textContent = titleOf(entry);
       const date = document.createElement('small');
       date.textContent = dateOf(entry);
       summary.append(date);
-      label.append(checkbox, summary);
+      const content = document.createElement('div');
+      content.className = 'preview-content';
+      content.textContent = entry.content || 'This entry has no text.';
+      preview.append(summary, content);
       const print = document.createElement('button');
       print.type = 'button';
       print.textContent = 'Print';
       print.setAttribute('aria-label', 'Print ' + titleOf(entry));
       print.addEventListener('click', () => printEntries([entry]));
-      row.append(label, print);
+      row.append(checkbox, preview, print);
       list.append(row);
     }
     updateStatus();
