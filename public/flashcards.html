@@ -54,6 +54,13 @@ legend{font-weight:650}
 #study-panel.presenting .card-image{max-height:35dvh}
 .image-remove{font-weight:400;margin-top:4px}
 .image-remove input{display:inline;width:auto;margin:0 4px 0 0}
+.photo-editor{margin:12px 0;border:1px solid #cad8e8;border-radius:8px;padding:8px 12px}
+.photo-editor summary{font-weight:650;cursor:pointer}
+.photo-editor fieldset{margin:9px 0}
+.photo-guide,.photo-status,.photo-failure{font-size:13px;color:#425b76}
+.photo-status[data-error="true"],.photo-failure{color:#823711}
+.photo-preview{display:block;max-width:100%;max-height:110px;margin:7px 0;border-radius:5px}
+.photo-editor .check-link{background:#234972}
 </style>
 </head>
 <body>
@@ -68,8 +75,8 @@ legend{font-weight:650}
       <p id="empty">Loading your flashcards…</p>
       <button id="card" type="button" class="card" aria-label="Flip flashcard" aria-pressed="false" hidden>
         <span class="card-inner">
-          <span class="face" id="front-face"><span class="side">Front</span><span class="card-text" id="front-text"></span><img id="front-photo" class="card-image" alt="Flashcard image on the front" referrerpolicy="no-referrer" hidden><span class="side" id="front-photo-error" hidden>Image unavailable</span><span class="side">Click to reveal the back</span></span>
-          <span class="face answer" id="back-face" aria-hidden="true"><span class="side">Back</span><span class="card-text" id="back-text"></span><img id="back-photo" class="card-image" alt="Flashcard image on the back" referrerpolicy="no-referrer" hidden><span class="side" id="back-photo-error" hidden>Image unavailable</span><span class="side">Click to return to the front</span></span>
+          <span class="face" id="front-face"><span class="side">Front</span><span class="card-text" id="front-text"></span><img id="front-photo" class="card-image" alt="Flashcard image on the front" referrerpolicy="no-referrer" hidden><span class="photo-failure" id="front-photo-error" hidden>Image couldn’t load. Use Edit card to replace the link or upload a file.</span><span class="side">Click to reveal the back</span></span>
+          <span class="face answer" id="back-face" aria-hidden="true"><span class="side">Back</span><span class="card-text" id="back-text"></span><img id="back-photo" class="card-image" alt="Flashcard image on the back" referrerpolicy="no-referrer" hidden><span class="photo-failure" id="back-photo-error" hidden>Image couldn’t load. Use Edit card to replace the link or upload a file.</span><span class="side">Click to return to the front</span></span>
         </span>
       </button>
       <p id="citations" hidden></p>
@@ -88,12 +95,28 @@ legend{font-weight:650}
         <datalist id="subjects"></datalist>
         <label>Front<textarea id="front" rows="3" maxlength="1500" required placeholder="Question, term, or prompt"></textarea></label>
         <label>Back<textarea id="back" rows="4" maxlength="5000" required placeholder="Answer or explanation"></textarea></label>
-        <label>Front image (optional)<input id="frontImage" type="file" accept="image/*"></label>
-        <label>Or front image URL<input id="frontImageUrl" type="url" maxlength="2048" placeholder="https://example.com/image.jpg"></label>
-        <label class="image-remove" id="removeFrontRow" hidden><input id="removeFront" type="checkbox">Remove existing front image</label>
-        <label>Back image (optional)<input id="backImage" type="file" accept="image/*"></label>
-        <label>Or back image URL<input id="backImageUrl" type="url" maxlength="2048" placeholder="https://example.com/image.jpg"></label>
-        <label class="image-remove" id="removeBackRow" hidden><input id="removeBack" type="checkbox">Remove existing back image</label>
+        <details class="photo-editor" id="photo-editor">
+          <summary>Add photos (optional)</summary>
+          <p class="photo-guide">Upload a file, or right-click a picture online and choose <strong>Copy image address</strong>. Paste that address and check the link before saving.</p>
+          <fieldset>
+            <legend>Front photo</legend>
+            <label>Upload from device<input id="frontImage" type="file" accept="image/*"></label>
+            <label>Or paste an image address<input id="frontImageUrl" type="url" maxlength="2048" placeholder="https://example.com/photo.jpg"></label>
+            <button class="check-link" id="front-check" type="button">Check front link</button>
+            <p class="photo-status" id="front-photo-status" role="status" hidden></p>
+            <img class="photo-preview" id="front-photo-preview" alt="Preview of front photo" referrerpolicy="no-referrer" hidden>
+            <label class="image-remove" id="removeFrontRow" hidden><input id="removeFront" type="checkbox">Remove existing front photo</label>
+          </fieldset>
+          <fieldset>
+            <legend>Back photo</legend>
+            <label>Upload from device<input id="backImage" type="file" accept="image/*"></label>
+            <label>Or paste an image address<input id="backImageUrl" type="url" maxlength="2048" placeholder="https://example.com/photo.jpg"></label>
+            <button class="check-link" id="back-check" type="button">Check back link</button>
+            <p class="photo-status" id="back-photo-status" role="status" hidden></p>
+            <img class="photo-preview" id="back-photo-preview" alt="Preview of back photo" referrerpolicy="no-referrer" hidden>
+            <label class="image-remove" id="removeBackRow" hidden><input id="removeBack" type="checkbox">Remove existing back photo</label>
+          </fieldset>
+        </details>
         <fieldset>
           <legend>Book citation (optional)</legend>
           <label>Book title<input id="bookTitle" maxlength="300"></label>
@@ -245,16 +268,90 @@ legend{font-weight:650}
     }
   }
 
+  const previewUrls = { front: '', back: '' };
+  const checkedLinks = { front: '', back: '' };
+
+  function photoStatus(side, message, error = false) {
+    const note = el(side + '-photo-status');
+    note.textContent = message;
+    note.dataset.error = String(error);
+    note.hidden = !message;
+  }
+
+  function clearPhotoPreview(side) {
+    if (previewUrls[side]) URL.revokeObjectURL(previewUrls[side]);
+    previewUrls[side] = '';
+    checkedLinks[side] = '';
+    const preview = el(side + '-photo-preview');
+    preview.hidden = true;
+    preview.removeAttribute('src');
+    photoStatus(side, '');
+  }
+
+  async function checkPhotoLink(side, address) {
+    const input = el(side + 'ImageUrl');
+    if (!address.startsWith('https://')) {
+      photoStatus(side, 'Paste an image address that starts with https://.', true);
+      return false;
+    }
+    if (checkedLinks[side] === address) return true;
+    photoStatus(side, 'Checking the image…');
+    const probe = new Image();
+    probe.referrerPolicy = 'no-referrer';
+    let timer;
+    const available = await new Promise(resolve => {
+      probe.onload = () => resolve(true);
+      probe.onerror = () => resolve(false);
+      timer = setTimeout(() => resolve(false), 8000);
+      probe.src = address;
+    });
+    clearTimeout(timer);
+    probe.onload = probe.onerror = null;
+    probe.removeAttribute('src');
+    if (input.value.trim() !== address) return false;
+    if (!available) {
+      photoStatus(side, 'This address didn’t load a picture. Try Copy image address, or upload the image file instead.', true);
+      return false;
+    }
+    checkedLinks[side] = address;
+    const preview = el(side + '-photo-preview');
+    preview.src = address;
+    preview.hidden = false;
+    photoStatus(side, 'Image ready to save.');
+    return true;
+  }
+
   for (const side of ['front','back']) {
+    const picker = el(side + 'Image');
+    const input = el(side + 'ImageUrl');
+    const remove = el(side === 'front' ? 'removeFront' : 'removeBack');
     el(side + '-photo').addEventListener('error', event => {
       event.currentTarget.hidden = true;
       el(side + '-photo-error').hidden = false;
     });
-    el(side + 'Image').addEventListener('change', () => {
-      if (el(side + 'Image').files.length) el(side + 'ImageUrl').value = '';
+    picker.addEventListener('change', () => {
+      clearPhotoPreview(side);
+      const file = picker.files[0];
+      if (!file) return;
+      input.value = '';
+      remove.checked = false;
+      previewUrls[side] = URL.createObjectURL(file);
+      const preview = el(side + '-photo-preview');
+      preview.src = previewUrls[side];
+      preview.hidden = false;
+      photoStatus(side, 'Selected: ' + file.name);
     });
-    el(side + 'ImageUrl').addEventListener('input', () => {
-      if (el(side + 'ImageUrl').value.trim()) el(side + 'Image').value = '';
+    input.addEventListener('input', () => {
+      clearPhotoPreview(side);
+      if (!input.value.trim()) return;
+      picker.value = '';
+      remove.checked = false;
+    });
+    el(side + '-check').addEventListener('click', () => checkPhotoLink(side, input.value.trim()));
+    remove.addEventListener('change', () => {
+      if (!remove.checked) return;
+      clearPhotoPreview(side);
+      photoStatus(side, 'The existing photo will be removed when you save.');
     });
   }
 
@@ -299,6 +396,8 @@ legend{font-weight:650}
   function newCard() {
     editing = null;
     editor.reset();
+    for (const side of ['front','back']) clearPhotoPreview(side);
+    el('photo-editor').open = false;
     el('removeFrontRow').hidden = true;
     el('removeBackRow').hidden = true;
     el('subject').value = activeStack === null ? '' : subjectName(visibleCards()[0] || {});
@@ -319,6 +418,8 @@ legend{font-weight:650}
   el('edit').addEventListener('click', () => {
     const current = visibleCards()[index];
     editing = current.id;
+    for (const side of ['front','back']) clearPhotoPreview(side);
+    el('photo-editor').open = Boolean(current.has_front_image || current.has_back_image);
     el('frontImage').value = el('backImage').value = '';
     el('frontImageUrl').value = current.front_image_url || '';
     el('backImageUrl').value = current.back_image_url || '';
@@ -347,12 +448,21 @@ legend{font-weight:650}
     el('save').disabled = true;
     status.textContent = 'Saving…';
     try {
-      for (const [field, remove] of [['frontImage','removeFront'], ['backImage','removeBack']]) {
+      const existing = cards.find(item => item.id === id);
+      for (const [side, remove] of [['front','removeFront'], ['back','removeBack']]) {
+        const field = side + 'Image';
         const file = el(field).files[0];
         const imageUrl = el(field + 'Url').value.trim();
-        if (file) body[field] = await preparePhoto(file);
-        else if (el(remove).checked) body[field] = '';
-        else if (imageUrl) body[field] = imageUrl;
+        if (el(remove).checked) body[field] = '';
+        else if (file) body[field] = await preparePhoto(file);
+        else if (imageUrl && imageUrl !== (existing?.[side + '_image_url'] || '')) {
+          el('photo-editor').open = true;
+          if (!await checkPhotoLink(side, imageUrl)) {
+            el(field + 'Url').focus();
+            throw new Error('Check the ' + side + ' photo link or upload a file.');
+          }
+          body[field] = imageUrl;
+        }
       }
       const response = await fetch(id ? '/api/flashcards/' + id : '/api/flashcards', {
         method: id ? 'PATCH' : 'POST',
