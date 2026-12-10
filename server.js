@@ -426,6 +426,46 @@ app.get('/ultra-bible-data',ultraGuard,async(req,res)=>{try{res.json(await dbAll
 app.post('/ultra-bible-data',ultraGuard,async(req,res)=>{try{if(!req.is('application/json'))return res.sendStatus(415);const {id,topic,category,notes}=req.body;const uid=req._userSession.userId;if(typeof topic!=='string'||!topic.trim()||topic.length>500||typeof category!=='string'||category.length>100||typeof notes!=='string'||notes.length>200000)return res.sendStatus(400);if(id!==null&&id!==undefined){if(!Number.isSafeInteger(id))return res.sendStatus(400);await dbRun('UPDATE ultra_bible_studies SET topic=?,category=?,notes=? WHERE id=? AND user_id=?',[topic,category,notes,id,uid]);}else await dbRun('INSERT INTO ultra_bible_studies (user_id,topic,category,notes) VALUES (?,?,?,?)',[uid,topic,category,notes]);res.json({ok:true});}catch(e){res.sendStatus(500);}});
 app.get('/ultra-bible-access',ultraGuard,(req,res)=>res.json({allowed:true}));
 
+async function hasPaidMembership(req, res) {
+  const user = req._userSession;
+  const membership = user && await dbGet('SELECT expires_at FROM paid_memberships WHERE user_id = ?', [user.userId]);
+  const browserToken = parseCookies(req).membership_browser || '';
+  const browserHash = /^[a-f0-9]{64}$/.test(browserToken) ? crypto.createHash('sha256').update(browserToken).digest('hex') : '';
+  if (membership && Number(membership.expires_at) > Date.now()) {
+    const linked = browserHash && await dbGet('SELECT payer_id FROM membership_browsers WHERE token_hash = ?', [browserHash]);
+    if (!linked || String(linked.payer_id) !== String(user.userId)) {
+      const token = crypto.randomBytes(32).toString('hex');
+      await dbRun('INSERT INTO membership_browsers (token_hash, payer_id) VALUES (?, ?)', [crypto.createHash('sha256').update(token).digest('hex'), user.userId]);
+      appendSetCookie(res, 'membership_browser=' + token + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000');
+    }
+    return true;
+  }
+  if (user && browserHash) {
+    const browserMembership = await dbGet('SELECT p.expires_at FROM membership_browsers b JOIN paid_memberships p ON p.user_id = b.payer_id WHERE b.token_hash = ?', [browserHash]);
+    if (browserMembership && Number(browserMembership.expires_at) > Date.now()) return true;
+  }
+  return false;
+}
+
+app.get('/reversi-access', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json({ allowed: await hasPaidMembership(req, res) });
+  } catch {
+    res.status(503).json({ allowed: false });
+  }
+});
+
+app.get('/reversi', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    if (!(await hasPaidMembership(req, res))) return res.redirect('/membership.html');
+    res.sendFile(path.join(__dirname, 'reversi.html'));
+  } catch {
+    res.status(503).send('Membership verification unavailable. Please try again.');
+  }
+});
+
 // Membership enforcement runs before static files and application routes.
 app.use(async (req, res, next) => {
   try {
@@ -448,22 +488,7 @@ app.use(async (req, res, next) => {
       const ownerAccount = await dbGet('SELECT id FROM users WHERE LOWER(email) = ?', [ownerEmail]);
       if (ownerAccount && String(ownerAccount.id) === String(user.userId)) return next();
     }
-    const membership = user && await dbGet('SELECT expires_at FROM paid_memberships WHERE user_id = ?', [user.userId]);
-    const browserToken = parseCookies(req).membership_browser || '';
-    const browserHash = /^[a-f0-9]{64}$/.test(browserToken) ? crypto.createHash('sha256').update(browserToken).digest('hex') : '';
-    if (membership && Number(membership.expires_at) > Date.now()) {
-      const linked = browserHash && await dbGet('SELECT payer_id FROM membership_browsers WHERE token_hash = ?', [browserHash]);
-      if (!linked || String(linked.payer_id) !== String(user.userId)) {
-        const token = crypto.randomBytes(32).toString('hex');
-        await dbRun('INSERT INTO membership_browsers (token_hash, payer_id) VALUES (?, ?)', [crypto.createHash('sha256').update(token).digest('hex'), user.userId]);
-        appendSetCookie(res, 'membership_browser=' + token + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000');
-      }
-      return next();
-    }
-    if (user && browserHash) {
-      const browserMembership = await dbGet('SELECT p.expires_at FROM membership_browsers b JOIN paid_memberships p ON p.user_id = b.payer_id WHERE b.token_hash = ?', [browserHash]);
-      if (browserMembership && Number(browserMembership.expires_at) > Date.now()) return next();
-    }
+    if (await hasPaidMembership(req, res)) return next();
     if (p.startsWith('/api/')) return res.status(402).json({error:'Active paid membership required.'});
     if (p === '/') return res.redirect('/welcome');
     return res.redirect('/membership.html');

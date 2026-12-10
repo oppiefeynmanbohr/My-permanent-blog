@@ -1,0 +1,811 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reversi</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--gold:#e7c685;--ink:#edeee2;--muted:#a9b8ad}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 32% 12%,#213b31,#101b17 63%);color:var(--ink);font:15px system-ui,sans-serif}
+main{max-width:1050px;margin:auto;padding:clamp(18px,4vw,54px)}
+header{display:flex;justify-content:space-between;align-items:end;gap:12px;border-bottom:1px solid #53685a;padding-bottom:18px;margin-bottom:22px}
+[hidden]{display:none!important}
+.header-actions{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}
+.book-button{display:inline-block;padding:9px 12px;border:1px solid #8c784f;border-radius:6px;color:var(--gold);background:#21362d;text-decoration:none;font:600 14px system-ui}
+.book-button:hover{background:#2d483a}
+#strategy-book{max-width:760px}
+#strategy-book header{align-items:start}
+#strategy-book h1{font-size:clamp(2.2rem,7vw,4.2rem)}
+#strategy-book h2{font:normal 1.65rem Georgia,serif;color:var(--gold);margin-bottom:7px}
+#strategy-book p,#strategy-book li{line-height:1.6}
+#strategy-book article{margin-bottom:24px}
+#strategy-book .corner-board{display:grid;grid-template-columns:repeat(3,64px);gap:2px;margin:12px 0}
+.corner-board span{display:grid;place-items:center;min-height:42px;border-radius:3px;background:#34664e}
+.corner-board .danger{background:#6e4739}
+.corner-board .corner{background:#e7c685;color:#1c2820}
+#strategy-book details{margin-bottom:9px}
+h1{margin:0;font:500 clamp(3rem,9vw,5rem)/.95 Georgia,serif;letter-spacing:-.06em}
+.mode-picker{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.mode-picker button{padding:9px 13px;border:1px solid #536a59;border-radius:6px;background:#23392f;color:var(--ink);font:600 14px system-ui;cursor:pointer}
+.mode-picker button[aria-pressed="true"]{border-color:var(--gold);background:var(--gold);color:#241d12}
+.layout{display:grid;grid-template-columns:minmax(260px,590px) minmax(215px,1fr);gap:clamp(20px,4vw,46px);align-items:start}
+.board-stage{perspective:1000px;perspective-origin:50% 39%}
+.board-frame{
+  display:grid;
+  grid-template-columns:19px 1fr;
+  grid-template-rows:21px 1fr;
+  padding:13px 17px 18px 10px;
+  border:1px solid #a96d4e;
+  border-radius:12px;
+  background:
+    repeating-linear-gradient(5deg,#37160f12 0 2px,#ffc08b0c 3px 4px,transparent 5px 9px),
+    repeating-linear-gradient(-6deg,#e99b6330 0 1px,#0000 2px 8px,#28100c40 10px 14px,#0000 17px 30px),
+    linear-gradient(145deg,#9f5737 0%,#5b2920 34%,#8f4830 62%,#4a211a 100%);
+  box-shadow:inset 0 0 0 2px #f0b27834,inset 0 0 0 6px #32120e65,0 4px 0 #4d231b,0 8px 0 #311713,0 18px 25px #0006;
+  transform-origin:center center;
+  transition:transform .38s ease,box-shadow .38s ease;
+}
+.board-stage.eye-level .board-frame{
+  transform:rotateX(49deg) scale(.89);
+  box-shadow:inset 0 0 0 2px #f0b27834,inset 0 0 0 6px #32120e65,0 6px 0 #55281e,0 13px 0 #331713,0 21px 0 #21100d,0 34px 34px #0008;
+}
+#eye-level[aria-pressed="true"]{background:var(--gold);color:#241d12;border-color:var(--gold)}
+@media(prefers-reduced-motion:reduce){.board-frame{transition:none}}
+.files,.ranks{display:grid;align-items:center;justify-items:center;color:#e2c798;font:600 11px system-ui}
+.files{grid-column:2;grid-template-columns:repeat(8,1fr)}
+.ranks{grid-row:2;grid-template-rows:repeat(8,1fr)}
+#board{grid-area:2/2;display:grid;grid-template-columns:repeat(8,1fr);gap:1px;background:#17382c;border:1px solid #a7895a;border-radius:3px;overflow:hidden}
+.square{border:0;border-radius:0;aspect-ratio:1;min-width:0;background:#386d55;display:grid;place-items:center;padding:0;position:relative}
+.square.shade{background:#32634d}
+.square.legal{cursor:pointer}
+.square.legal:hover{background:#639575}
+.square.preview .disc{outline:3px solid var(--gold);outline-offset:2px}
+.square.last::after{content:"";position:absolute;inset:3px;border:1px solid #edcf89;border-radius:3px;pointer-events:none}
+button:focus-visible,select:focus-visible{outline:2px solid #ffe7a6;outline-offset:2px}
+.square:focus-visible{outline-offset:-3px;z-index:1}
+.disc{width:77%;aspect-ratio:1;border-radius:50%;box-shadow:0 4px 5px #12251dad,inset 0 0 0 2px #ffffff13}
+.black{background:radial-gradient(circle at 34% 25%,#626866,#151a18 68%)}
+.white{background:radial-gradient(circle at 34% 25%,#fffdf0,#d7ccae 80%)}
+.disc.flip{animation:flip .4s ease-out}
+@keyframes flip{0%{transform:scaleX(1)}40%{transform:scaleX(.08)}100%{transform:scaleX(1)}}
+.hint{width:19%;aspect-ratio:1;background:var(--gold);border-radius:50%;box-shadow:0 0 0 3px #ffe7a622}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.score div{background:#20362d;border:1px solid #465e50;border-radius:9px;padding:10px}
+.score div.active{border-color:var(--gold)}
+.score strong{display:block;font:normal 32px Georgia,serif}
+.score span,.help{color:var(--muted)}
+#status{color:var(--gold);min-height:2.8em;margin:14px 0 8px}
+.controls{display:grid;gap:9px}
+.names{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.names[hidden]{display:none}
+.names input{width:100%;min-width:0;padding:7px;border:1px solid #536a59;border-radius:6px;background:#172a22;color:var(--ink);font:inherit}
+.history{margin-top:15px;padding-top:9px;border-top:1px solid #465e50}
+.history ol{max-height:145px;overflow:auto;margin:8px 0;padding:0;list-style:none}
+.history li{display:grid;grid-template-columns:auto 1fr auto;gap:8px;padding:5px 4px;border-bottom:1px solid #465e5060;font-size:13px}
+.history li span:last-child{color:var(--muted);text-align:right}
+.history p{font-size:13px;color:var(--muted);margin:8px 0}
+.score span{overflow-wrap:anywhere}
+label[hidden]{display:none}
+label{display:grid;gap:5px;color:var(--muted)}
+select,#restart,#undo{font:600 14px system-ui;border:1px solid #536a59;border-radius:6px;padding:9px 12px;background:#23392f;color:var(--ink)}
+#restart{background:var(--gold);color:#241d12;border-color:var(--gold);cursor:pointer}
+#undo:enabled{cursor:pointer}
+#undo:disabled{opacity:.45}
+.help{line-height:1.5;font-size:13px;margin-top:14px}
+.wallet{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #776344;border-radius:8px;margin:10px 0;padding:8px 10px;color:var(--gold)}
+.wallet strong{font:normal 24px Georgia,serif}
+details{padding-top:9px;border-top:1px solid #465e50}
+summary{color:var(--ink);font-weight:650;cursor:pointer}
+.help ol{padding-left:20px}
+.help li+li{margin-top:5px}
+@media(max-width:700px){.layout{grid-template-columns:1fr;gap:16px}.board-frame{max-width:540px;width:100%;justify-self:center}}
+@media(prefers-reduced-motion:reduce){.disc.flip{animation:none}}
+#fullscreen-hud{display:none}
+#game-page.board-fullscreen{position:fixed;inset:0;z-index:10;width:100%;height:100%;max-width:none;margin:0;padding:8px 12px;background:#10221d;overflow:auto}
+#game-page.board-fullscreen header{align-items:center;margin:0 auto 5px;padding:0;border:0;max-width:1100px}
+#game-page.board-fullscreen h1{font-size:clamp(1.25rem,4vw,2rem)}
+#game-page.board-fullscreen #strategy-link,#game-page.board-fullscreen #restart,#game-page.board-fullscreen .mode-picker,#game-page.board-fullscreen .layout>section{display:none}
+#game-page.board-fullscreen #fullscreen-hud{display:block;text-align:center;color:var(--gold);font-size:13px;margin:4px 0 7px}
+#game-page.board-fullscreen .layout{display:flex;justify-content:center}
+#game-page.board-fullscreen .board-frame{width:min(100%,max(210px,calc(100dvh - 96px)));max-width:none}
+.champion-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:9px;margin:12px 0}
+.champion-card{padding:11px 13px;background:#20362d;border:1px solid #465e50;border-radius:8px}
+.champion-card h3{margin:0;font-size:16px}
+#strategy-book .champion-card p{margin:5px 0 0;color:var(--muted);font-size:14px}
+.champion-source a{color:var(--gold)}
+#game-page.board-fullscreen #champions-link{display:none}
+#game-page.board-fullscreen #champions-link{display:none}
+.board-panel{min-width:0}
+.coach-controls,.replay-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:9px}
+.coach-controls button,.replay-tools button,.history-jump{font:600 13px system-ui;color:var(--ink);background:#23392f;border:1px solid #536a59;border-radius:5px;padding:6px 8px;cursor:pointer}
+.coach-controls button:disabled,.replay-tools button:disabled{opacity:.45;cursor:default}
+#coach-message,#replay-position{font-size:13px;color:var(--gold);margin:6px 0}
+#replay-range{flex:1;min-width:85px;accent-color:var(--gold)}
+.square.recommended{outline:3px solid #a8e6de;outline-offset:-3px;z-index:1}
+.history-jump{border:0;padding:0;text-align:left;background:transparent}
+.history-jump:hover{text-decoration:underline;color:var(--gold)}
+#game-page.board-fullscreen .board-panel{width:min(100%,max(210px,calc(100dvh - 153px)))}
+#game-page.board-fullscreen .board-frame{width:100%}
+#add-music,#remove-music{cursor:pointer}
+.music-player{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px;padding:8px 10px;border:1px solid #536a59;border-radius:8px;background:#1c3028}
+.music-player audio{width:min(100%,310px);height:35px}
+#music-queue{max-width:min(100%,330px);min-width:0}
+#music-track{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;color:var(--gold);font-size:13px}
+#music-message,#queue-message{flex-basis:100%;font-size:13px;color:var(--muted);margin:0}
+#game-page.board-fullscreen .music-player{max-width:850px;margin:0 auto 5px;padding:4px 8px}
+#game-page.board-fullscreen:has(.music-player:not([hidden])) .board-panel{width:min(100%,max(210px,calc(100dvh - 215px)))}
+</style>
+<main id="game-page">
+  <header><h1>Reversi</h1><div class="header-actions"><a class="book-button" href="#strategy" id="strategy-link">Strategy</a><a class="book-button" href="#champions" id="champions-link">Champions</a><button class="book-button" id="fullscreen" type="button" aria-pressed="false">Full screen</button><button class="book-button" id="add-music" type="button">Add music</button><button id="restart">New game</button></div></header>
+  <input id="music-file" type="file" multiple accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus" hidden>
+  <div class="music-player" id="music-player" hidden>
+    <span id="music-track" aria-live="polite"></span>
+    <select id="music-queue" aria-label="Playlist tracks"></select>
+    <button class="book-button" id="music-previous" type="button">Previous</button>
+    <button class="book-button" id="music-next" type="button">Next</button>
+    <audio id="music-audio" controls preload="metadata" aria-label="Background music"></audio>
+    <button class="book-button" id="remove-track" type="button">Remove track</button>
+    <button class="book-button" id="remove-music" type="button">Clear playlist</button>
+    <p id="music-message" role="status" hidden></p>
+    <p id="queue-message" role="status" hidden></p>
+  </div>
+  <p id="fullscreen-hud" role="status"></p>
+  <div class="mode-picker" role="group" aria-label="Game mode">
+    <button id="computer-mode" type="button" aria-pressed="true">Vs. computer</button>
+    <button id="local-mode" type="button" aria-pressed="false">Two players</button>
+  </div>
+  <div class="mode-picker" id="side-picker" role="group" aria-label="Your disc color">
+    <button id="play-black" type="button" aria-pressed="true">Play Black</button>
+    <button id="play-white" type="button" aria-pressed="false">Play White</button>
+  </div>
+  <div class="layout">
+    <div class="board-panel">
+    <div class="board-stage" id="board-stage">
+    <div class="board-frame">
+      <div class="files" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span><span>G</span><span>H</span></div>
+      <div class="ranks" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
+      <div id="board" aria-label="Reversi board"></div>
+    </div>
+    </div>
+      <div class="coach-controls">
+        <button id="eye-level" type="button" aria-pressed="false" aria-controls="board-stage">Eye level</button>
+        <button id="hint-button" type="button">Show hint</button>
+        <button id="review-button" type="button" disabled>Review moves</button>
+      </div>
+      <p id="coach-message" role="status" hidden></p>
+      <div id="replay" hidden>
+        <div class="replay-tools">
+          <button id="prev-move" type="button">Previous</button>
+          <input id="replay-range" type="range" min="0" max="0" value="0" aria-label="Replay move">
+          <button id="next-move" type="button">Next</button>
+          <button id="resume" type="button">Back to match</button>
+        </div>
+        <p id="replay-position" role="status"></p>
+      </div>
+    </div>
+    <section aria-label="Game controls">
+      <div class="score"><div id="black-card"><span id="black-label">Black · You</span><strong id="black"></strong></div><div id="white-card"><span id="white-label">White · Computer</span><strong id="white"></strong></div></div>
+      <div class="wallet"><span>Simulated coins</span><strong id="balance">0</strong></div>
+      <p id="status" role="status"></p>
+      <div class="controls">
+        <label id="level-row">Difficulty<select id="level"><option value="easy">Casual</option><option value="medium" selected>Standard</option><option value="hard">Expert</option></select></label>
+        <div class="names" id="names" hidden>
+          <label>Black player<input id="black-name" maxlength="24" placeholder="Black" autocomplete="off"></label>
+          <label>White player<input id="white-name" maxlength="24" placeholder="White" autocomplete="off"></label>
+        </div>
+        <button id="undo" disabled>Undo</button>
+      </div>
+      <details class="history" open>
+        <summary>Move history</summary>
+        <p id="empty-history">Moves will appear here.</p>
+        <ol id="move-list" aria-label="Played moves"></ol>
+      </details>
+      <details class="help">
+        <summary>How to play</summary>
+        <ol>
+          <li>Black always moves first. Against the computer, choose Play Black or Play White.</li>
+          <li>Hover over a gold dot to preview the discs it flips, then click to play it. A legal move traps one or more opposing discs in a straight line between your new disc and one you already have. Lines can run horizontally, vertically, or diagonally.</li>
+          <li>All the discs you trap on that move flip to your color.</li>
+          <li>If you have no legal move, you pass automatically. The game ends when neither side can move.</li>
+          <li>Most discs wins. Equal totals are a draw.</li>
+        </ol>
+        <p>A human win adds 100 simulated coins to this browser’s shared balance. Draws and computer wins earn zero. The coins have no cash value.</p>
+      </details>
+    </section>
+  </div>
+</main>
+<main id="strategy-book" hidden>
+  <header><h1 tabindex="-1" id="book-title">Reversi Strategy Book</h1><a class="book-button" href="#" id="return-game">Back to game</a></header>
+  <p>Use this guide to choose moves from the opening through the last empty squares. Board references use column letters and row numbers, just like the game.</p>
+
+  <article>
+    <h2>1. Keep your opening compact</h2>
+    <p>Early in the game, try to keep your discs near the center and avoid spreading them across many empty squares. After considering a move, ask which replies it gives your opponent. Flipping fewer discs now can leave you more choices later.</p>
+    <p><strong>Try it.</strong> Hover over two legal moves. Compare where the flipped discs would end up and whether the move exposes more of your discs to empty squares.</p>
+  </article>
+
+  <article>
+    <h2>2. Protect the corners</h2>
+    <p>A corner disc can never be flipped. The diagonal square next to an empty corner is called an X-square. The two edge squares next to it are called C-squares. Both can help your opponent get the corner, so check their immediate reply before playing there.</p>
+    <div class="corner-board" aria-label="Upper-left corner. A1 is the corner, B1 and A2 are C-squares, B2 is the X-square.">
+      <span class="corner">A1</span><span class="danger">B1</span><span>C1</span>
+      <span class="danger">A2</span><span class="danger">B2</span><span>C2</span>
+      <span>A3</span><span>B3</span><span>C3</span>
+    </div>
+    <p>The highlighted danger squares are worth checking, especially while A1 is empty. A nearby move can be safe if the opponent has no line that makes the corner legal.</p>
+  </article>
+
+  <article>
+    <h2>3. Count moves in the middle game</h2>
+    <p>Mobility is the number of legal moves available. Try to give your opponent fewer useful replies while keeping options for yourself. A move that forces a reply near a corner can be stronger than a move that flips a large row.</p>
+    <p>Look for frontier discs, which touch empty squares. When many of your own discs are on the frontier, your opponent may have more places to bracket them. A move tucked into an existing cluster can keep your frontier smaller.</p>
+  </article>
+
+  <article>
+    <h2>4. Build from a corner</h2>
+    <p>Once you own a corner, a continuous line of your discs along that edge from the corner is stable. For example, if Black owns A1, B1, and C1, those three Black discs cannot be flipped. A gap breaks that guarantee. Before claiming a disconnected edge square, check whether it gives up a corner.</p>
+  </article>
+
+  <article>
+    <h2>5. Count the finish</h2>
+    <p>With only a few empty squares left, switch from judging shapes to counting final discs. For each promising move, play out the best reply you can see and keep going until neither side can move. A forced pass can change who plays the last square.</p>
+    <p>If the empty squares fall into separate groups, look for an odd-sized group where moving first may also give you its last move. Use that as a clue, then verify the legal moves and passes.</p>
+  </article>
+
+  <article id="champions">
+    <h2 id="champions-title" tabindex="-1">World champions to study</h2>
+    <p>These six players each won the individual World Othello Championship more than once. The federation’s tournament archive is a starting point for finding their championship games and results.</p>
+    <div class="champion-list">
+      <section class="champion-card"><h3>Hideshi Tamenori</h3><p>Japan · 7 world titles</p></section>
+      <section class="champion-card"><h3>Yusuke Takanashi</h3><p>Japan · 5 world titles</p></section>
+      <section class="champion-card"><h3>David Shaman</h3><p>United States · 3 world titles</p></section>
+      <section class="champion-card"><h3>Takeshi Murakami</h3><p>Japan · 3 world titles</p></section>
+      <section class="champion-card"><h3>Makoto Suekuni</h3><p>2 world titles · won in 1997 and 2014</p></section>
+      <section class="champion-card"><h3>Ben Seeley</h3><p>United States · 2 world titles</p></section>
+    </div>
+    <p>When you review a game, pause before each move. Pick one move yourself and compare it with the champion’s choice. Check what each move gives the opponent before moving on.</p>
+    <p class="champion-source"><a href="https://www.worldothello.org/about/tournaments/world-othello-championship/woc-champions" target="_blank" rel="noopener">World Othello Federation champions and player profiles</a> · <a href="https://www.worldothello.org/about/tournaments/world-othello-championship/woc" target="_blank" rel="noopener">Championship archive</a> · <a href="https://www.worldothello.org/about/online-tournaments" target="_blank" rel="noopener noreferrer">Official online tournaments</a></p>
+  </article>
+
+  <article>
+    <h2>Practice questions</h2>
+    <details><summary>A1 is empty. Which square needs extra caution, B2 or D4?</summary><p><strong>B2.</strong> It is the X-square next to A1. Check whether placing there would make A1 legal for your opponent.</p></details>
+    <details><summary>Black owns A1, B1, and C1. Which of those discs can White flip?</summary><p><strong>None of them.</strong> A1 is a corner, and B1 and C1 form an unbroken edge line attached to it.</p></details>
+    <details><summary>You have no legal move, but your opponent does. Is the game over?</summary><p><strong>No.</strong> You pass and your opponent moves. The game ends when neither side has a legal move.</p></details>
+  </article>
+  <a class="book-button" href="#">Back to game</a>
+</main>
+<script>
+'use strict';
+const size = 8;
+const directions = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+const board = document.querySelector('#board');
+const musicButton = document.querySelector('#add-music');
+const musicFile = document.querySelector('#music-file');
+const musicPlayer = document.querySelector('#music-player');
+const musicAudio = document.querySelector('#music-audio');
+const musicTrack = document.querySelector('#music-track');
+const musicMessage = document.querySelector('#music-message');
+const musicQueue = document.querySelector('#music-queue');
+const musicPrevious = document.querySelector('#music-previous');
+const musicNext = document.querySelector('#music-next');
+const playlist = [];
+const playlistLimit = 200;
+const queueMessage = document.querySelector('#queue-message');
+let musicUrl = null;
+let currentTrack = 0;
+function musicNotice(message) {
+  musicMessage.textContent = message;
+  musicMessage.hidden = !message;
+}
+function queueNotice(message) {
+  queueMessage.textContent = message;
+  queueMessage.hidden = !message;
+}
+function clearMusic() {
+  musicAudio.pause();
+  musicAudio.removeAttribute('src');
+  if (musicUrl) URL.revokeObjectURL(musicUrl);
+  musicUrl = null;
+  musicAudio.load();
+}
+function showQueue() {
+  musicQueue.replaceChildren(...playlist.map((file,index) => {
+    const option = document.createElement('option');
+    option.value = String(index);
+    option.textContent = (index+1)+'. '+file.name;
+    return option;
+  }));
+  musicQueue.value = String(currentTrack);
+  musicPrevious.disabled = musicNext.disabled = playlist.length<2;
+  musicTrack.textContent = 'Track '+(currentTrack+1)+' of '+playlist.length+' · '+playlist.length+'/'+playlistLimit+' slots used';
+}
+function playTrack(index,autoplay=true) {
+  if (!playlist.length) return;
+  clearMusic();
+  currentTrack = (index+playlist.length)%playlist.length;
+  musicUrl = URL.createObjectURL(playlist[currentTrack]);
+  const selectedUrl = musicUrl;
+  musicPlayer.hidden = false;
+  musicNotice('');
+  showQueue();
+  musicAudio.src = musicUrl;
+  if (!autoplay) return;
+  musicAudio.play()?.catch(error => {
+    if (musicUrl === selectedUrl && error.name !== 'AbortError') {
+      musicNotice(error.name === 'NotAllowedError'
+        ? 'Press Play to start the music.'
+        : 'This track couldn’t play. Choose another track.');
+    }
+  });
+}
+musicButton.addEventListener('click',() => musicFile.click());
+musicFile.addEventListener('change',() => {
+  const selected = Array.from(musicFile.files);
+  musicFile.value = '';
+  if (!selected.length) return;
+  const wasEmpty = !playlist.length;
+  const available = playlistLimit-playlist.length;
+  const added = selected.slice(0,available);
+  if (added.length !== selected.length) {
+    queueNotice('Playlist limit: '+playlistLimit+' tracks. '+(selected.length-added.length)+' selected files couldn’t be added.');
+  } else queueNotice('');
+  if (!added.length) return;
+  playlist.push(...added);
+  musicButton.textContent = 'Add more music';
+  if (wasEmpty) playTrack(0);
+  else showQueue();
+});
+musicQueue.addEventListener('change',() => playTrack(Number(musicQueue.value)));
+musicPrevious.addEventListener('click',() => playTrack(currentTrack-1));
+musicNext.addEventListener('click',() => playTrack(currentTrack+1));
+musicAudio.addEventListener('ended',() => playTrack(currentTrack+1));
+musicAudio.addEventListener('playing',() => musicNotice(''));
+musicAudio.addEventListener('error',() => {
+  if (musicUrl && musicAudio.error) musicNotice('This track couldn’t play. Choose another track.');
+});
+function clearPlaylist() {
+  clearMusic();
+  playlist.length = 0;
+  currentTrack = 0;
+  musicQueue.replaceChildren();
+  musicPlayer.hidden = true;
+  musicTrack.textContent = '';
+  musicButton.textContent = 'Add music';
+  musicNotice('');
+  queueNotice('');
+  musicButton.focus();
+}
+document.querySelector('#remove-music').addEventListener('click',clearPlaylist);
+document.querySelector('#remove-track').addEventListener('click',() => {
+  if (!playlist.length) return;
+  const autoplay = !musicAudio.paused;
+  playlist.splice(currentTrack,1);
+  if (!playlist.length) { clearPlaylist(); return; }
+  queueNotice('');
+  playTrack(Math.min(currentTrack,playlist.length-1),autoplay);
+});
+const boardStage = document.querySelector('#board-stage');
+const eyeLevelButton = document.querySelector('#eye-level');
+let eyeLevel = false;
+eyeLevelButton.addEventListener('click',() => {
+  eyeLevel = !eyeLevel;
+  boardStage.classList.toggle('eye-level',eyeLevel);
+  eyeLevelButton.setAttribute('aria-pressed',String(eyeLevel));
+  eyeLevelButton.textContent = eyeLevel ? 'Overhead view' : 'Eye level';
+});
+const status = document.querySelector('#status');
+const gamePage = document.querySelector('#game-page');
+const strategyBook = document.querySelector('#strategy-book');
+const strategyLink = document.querySelector('#strategy-link');
+const championsLink = document.querySelector('#champions-link');
+let lastBookLink = strategyLink;
+const fullscreenButton = document.querySelector('#fullscreen');
+const fullscreenHud = document.querySelector('#fullscreen-hud');
+let expandedBoard = false;
+function refreshFullscreenHud() {
+  if (!expandedBoard) return;
+  fullscreenHud.textContent = document.querySelector('#black-label').textContent+' '+blackScore.textContent+
+    ' · '+document.querySelector('#white-label').textContent+' '+whiteScore.textContent+' · '+(reviewIndex===null?status.textContent:replayPosition.textContent);
+}
+function setExpandedBoard(active) {
+  expandedBoard = active;
+  gamePage.classList.toggle('board-fullscreen',active);
+  fullscreenButton.textContent = active ? 'Exit full screen' : 'Full screen';
+  fullscreenButton.setAttribute('aria-pressed',String(active));
+  refreshFullscreenHud();
+}
+async function toggleFullscreen() {
+  if (expandedBoard) {
+    if (document.fullscreenElement===gamePage && document.exitFullscreen) {
+      try { await document.exitFullscreen(); }
+      catch { return; }
+    }
+    setExpandedBoard(false);
+    return;
+  }
+  setExpandedBoard(true);
+  if (gamePage.requestFullscreen) {
+    try { await gamePage.requestFullscreen(); }
+    catch { /* Keep the board expanded if the browser blocks fullscreen. */ }
+  }
+}
+fullscreenButton.addEventListener('click',toggleFullscreen);
+document.addEventListener('fullscreenchange',() => setExpandedBoard(document.fullscreenElement===gamePage));
+document.addEventListener('keydown',event => {
+  if (event.key==='Escape' && expandedBoard && !document.fullscreenElement) setExpandedBoard(false);
+});
+const blackScore = document.querySelector('#black');
+const whiteScore = document.querySelector('#white');
+const computerMode = document.querySelector('#computer-mode');
+const localMode = document.querySelector('#local-mode');
+let gameMode = 'computer';
+let humanSide = 1;
+const playBlack = document.querySelector('#play-black');
+const playWhite = document.querySelector('#play-white');
+const level = document.querySelector('#level');
+const undo = document.querySelector('#undo');
+const local = () => gameMode==='local';
+let cells, turn, finished, timer, lastMove, history, moveLog;
+let previewed = [];
+let reviewIndex = null, suggestedMove = null, opening;
+const hintButton = document.querySelector('#hint-button');
+const reviewButton = document.querySelector('#review-button');
+const coachMessage = document.querySelector('#coach-message');
+const replay = document.querySelector('#replay');
+const replayRange = document.querySelector('#replay-range');
+const replayPosition = document.querySelector('#replay-position');
+const prevMove = document.querySelector('#prev-move');
+const nextMove = document.querySelector('#next-move');
+const moveList = document.querySelector('#move-list');
+const emptyHistory = document.querySelector('#empty-history');
+const blackName = document.querySelector('#black-name');
+const whiteName = document.querySelector('#white-name');
+const coordinate = index => String.fromCharCode(65+index%8)+(Math.floor(index/8)+1);
+function playerName(side) {
+  if (!local()) return side===1 ? 'Black' : 'White';
+  const input = side===1 ? blackName : whiteName;
+  return input.value.trim() || (side===1 ? 'Black' : 'White');
+}
+let flippedNow = [];
+const coinReward = 100;
+const balanceKey = 'reversi.coinBalance';
+let awarded = 0;
+let balance = 0;
+try {
+  const saved = Number(window.localStorage.getItem(balanceKey));
+  if (Number.isSafeInteger(saved) && saved>=0) balance = saved;
+} catch { /* Keep the balance for the current session. */ }
+function updateBalance(change=0) {
+  balance = Math.max(0,balance+change);
+  if (change) {
+    try { window.localStorage.setItem(balanceKey,String(balance)); }
+    catch { /* Keep the balance for the current session. */ }
+  }
+  document.querySelector('#balance').textContent = balance.toLocaleString();
+}
+const humanTurn = () => local() || turn===humanSide;
+const squares = Array.from({length:64},(_,index) => {
+  const square = document.createElement('button');
+  square.className = 'square'+((Math.floor(index/8)+index%8)%2?' shade':'');
+  square.addEventListener('click',() => {
+    if (reviewIndex!==null || finished || !humanTurn()) return;
+    const flipped = captures(cells,index,turn);
+    if (!flipped.length) return;
+    history.push({cells:cells.slice(),turn,lastMove,moves:moveLog.length});
+    commit(index,turn,flipped);
+  });
+  square.addEventListener('pointerenter',() => previewMove(index));
+  square.addEventListener('pointerleave',clearPreview);
+  square.addEventListener('focus',() => previewMove(index));
+  square.addEventListener('blur',clearPreview);
+  board.appendChild(square);
+  return square;
+});
+function clearPreview() {
+  for (const index of previewed) squares[index].classList.remove('preview');
+  previewed = [];
+}
+function previewMove(index) {
+  clearPreview();
+  if (reviewIndex!==null || finished || !humanTurn()) return;
+  previewed = captures(cells,index,turn);
+  for (const target of previewed) squares[target].classList.add('preview');
+}
+function captures(position,index,side) {
+  if (position[index]) return [];
+  const row = Math.floor(index/size), column = index%size;
+  const result = [];
+  for (const [dr,dc] of directions) {
+    let r = row+dr, c = column+dc;
+    const line = [];
+    while (r>=0 && r<size && c>=0 && c<size) {
+      const current = r*size+c;
+      if (position[current]===-side) line.push(current);
+      else {
+        if (position[current]===side) result.push(...line);
+        break;
+      }
+      r += dr; c += dc;
+    }
+  }
+  return result;
+}
+function moves(position,side) {
+  return position.flatMap((_,index) => captures(position,index,side).length ? [index] : []);
+}
+function play(position,index,side) {
+  const flipped = captures(position,index,side);
+  if (!flipped.length) return false;
+  position[index] = side;
+  for (const square of flipped) position[square] = side;
+  return true;
+}
+const corners = [0,7,56,63];
+function evaluate(position) {
+  const remaining = position.filter(v=>!v).length;
+  const count = position.reduce((sum,v)=>sum-v,0);
+  const cornerScore = corners.reduce((sum,i)=>sum-position[i],0);
+  const mobility = moves(position,-1).length-moves(position,1).length;
+  let cornerRisk = 0;
+  for (const corner of corners) {
+    if (position[corner]) continue;
+    const row = Math.floor(corner/8), col = corner%8;
+    for (const dr of [0,row===0?1:-1]) for (const dc of [0,col===0?1:-1]) {
+      if (dr||dc) cornerRisk += position[(row+dr)*8+col+dc];
+    }
+  }
+  return cornerScore*30 + mobility*5 + cornerRisk*8 + count*(remaining<14?3:-.2);
+}
+function search(position,side,depth,alpha,beta) {
+  const options = moves(position,side);
+  if (!options.length) {
+    if (moves(position,-side).length) return search(position,-side,depth,alpha,beta);
+    const difference = position.reduce((sum,v)=>sum-v,0);
+    return Math.sign(difference)*10000+difference;
+  }
+  if (!depth) return evaluate(position);
+  let best = side===-1 ? -Infinity : Infinity;
+  for (const index of options) {
+    const next = position.slice();
+    play(next,index,side);
+    const value = search(next,-side,depth-1,alpha,beta);
+    if (side===-1) { best=Math.max(best,value); alpha=Math.max(alpha,best); }
+    else { best=Math.min(best,value); beta=Math.min(beta,best); }
+    if (alpha>=beta) break;
+  }
+  return best;
+}
+function commit(index,side,flipped) {
+  play(cells,index,side);
+  lastMove = index;
+  moveLog.push({index,side,flips:flipped.length,position:cells.slice()});
+  flippedNow = flipped;
+  advance(-side);
+}
+function computerMove() {
+  const side = -humanSide;
+  const options = moves(cells,side);
+  if (!options.length) { advance(humanSide); return; }
+  let chosen = options[Math.floor(Math.random()*options.length)];
+  if (level.value!=='easy') {
+    let best = -Infinity;
+    const depth = level.value==='hard' ? (cells.filter(v=>!v).length<=9 ? 5 : 3) : 0;
+    for (const index of options) {
+      const next = cells.slice();
+      play(next,index,side);
+      const alpha = side===-1 ? best : -Infinity;
+      const beta = side===1 ? -best : Infinity;
+      const value = -side*search(next,-side,depth,alpha,beta);
+      if (value>best) { best=value; chosen=index; }
+    }
+  }
+  commit(chosen,side,captures(cells,chosen,side));
+}
+function renderMoves() {
+  moveList.replaceChildren();
+  emptyHistory.hidden = Boolean(moveLog.length);
+  moveLog.forEach(({index,side,flips},i) => {
+    const row = document.createElement('li');
+    const number = document.createElement('span');
+    number.textContent = String(i+1)+'.';
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.className = 'history-jump';
+    jump.textContent = playerName(side)+' · '+coordinate(index);
+    jump.addEventListener('click',() => reviewMove(i+1));
+    const count = document.createElement('span');
+    count.textContent = flips+' flipped';
+    row.appendChild(number);
+    row.appendChild(jump);
+    row.appendChild(count);
+    moveList.appendChild(row);
+  });
+  moveList.scrollTop = moveList.scrollHeight;
+}
+function renderNames() {
+  document.querySelector('#black-label').textContent = local()?playerName(1):'Black · '+(humanSide===1?'You':'Computer');
+  document.querySelector('#white-label').textContent = local()?playerName(-1):'White · '+(humanSide===-1?'You':'Computer');
+}
+function render() {
+  clearPreview();
+  renderNames();
+  renderMoves();
+  const reviewing = reviewIndex!==null;
+  const played = reviewing && reviewIndex ? moveLog[reviewIndex-1] : null;
+  const position = reviewing ? played?.position ?? opening : cells;
+  const legal = new Set(!reviewing && !finished && humanTurn() ? moves(cells,turn) : []);
+  position.forEach((disc,index) => {
+    const square = squares[index];
+    const hint = legal.has(index);
+    square.classList.toggle('legal',hint);
+    square.classList.toggle('last',index===(reviewing?played?.index:lastMove));
+    square.classList.toggle('recommended',hint && index===suggestedMove);
+    square.disabled = !hint;
+    square.replaceChildren();
+    const name = coordinate(index);
+    square.setAttribute('aria-label',name+(disc===1?' Black':disc===-1?' White':hint?' legal move':' empty'));
+    if (disc || hint) {
+      const mark = document.createElement('span');
+      mark.className = disc ? 'disc '+(disc===1?'black':'white')+(!reviewing && flippedNow.includes(index)?' flip':'') : 'hint';
+      square.appendChild(mark);
+    }
+  });
+  const black = position.filter(n=>n===1).length, white = position.filter(n=>n===-1).length;
+  blackScore.textContent = black;
+  whiteScore.textContent = white;
+  document.querySelector('#black-card').classList.toggle('active',!reviewing && !finished && turn===1);
+  document.querySelector('#white-card').classList.toggle('active',!reviewing && !finished && turn===-1);
+  undo.disabled = reviewing || !history.length;
+  hintButton.disabled = reviewing || !legal.size;
+  reviewButton.disabled = reviewing || !moveLog.length;
+  replay.hidden = !reviewing;
+  flippedNow = [];
+  return {black,white};
+}
+function clearHint() {
+  suggestedMove = null;
+  coachMessage.hidden = true;
+}
+function recommendMove() {
+  if (reviewIndex!==null || finished || !humanTurn()) return;
+  let best = -Infinity;
+  for (const index of moves(cells,turn)) {
+    const next = cells.slice();
+    play(next,index,turn);
+    const value = -turn*search(next,-turn,2,-Infinity,Infinity);
+    if (value>best) { best=value; suggestedMove=index; }
+  }
+  if (suggestedMove===null) return;
+  const next = cells.slice();
+  play(next,suggestedMove,turn);
+  const replies = moves(next,-turn).length;
+  coachMessage.textContent = 'Try '+coordinate(suggestedMove)+'. Opponent replies after that move: '+replies+'.';
+  coachMessage.hidden = false;
+  render();
+}
+function reviewMove(index) {
+  if (!moveLog.length) return;
+  clearTimeout(timer);
+  clearHint();
+  reviewIndex = Math.max(0,Math.min(moveLog.length,index));
+  replayRange.max = moveLog.length;
+  replayRange.value = reviewIndex;
+  prevMove.disabled = reviewIndex===0;
+  nextMove.disabled = reviewIndex===moveLog.length;
+  const played = moveLog[reviewIndex-1];
+  replayPosition.textContent = played
+    ? 'Move '+reviewIndex+' of '+moveLog.length+' · '+playerName(played.side)+' played '+coordinate(played.index)
+    : 'Opening position · 0 of '+moveLog.length;
+  render();
+  refreshFullscreenHud();
+}
+function resumeMatch() {
+  reviewIndex = null;
+  render();
+  refreshFullscreenHud();
+  scheduleComputer();
+}
+hintButton.addEventListener('click',recommendMove);
+reviewButton.addEventListener('click',() => reviewMove(moveLog.length));
+replayRange.addEventListener('input',() => reviewMove(Number(replayRange.value)));
+prevMove.addEventListener('click',() => reviewMove(reviewIndex-1));
+nextMove.addEventListener('click',() => reviewMove(reviewIndex+1));
+document.querySelector('#resume').addEventListener('click',resumeMatch);
+function advance(next) {
+  clearHint();
+  const pass = !moves(cells,next).length;
+  turn = pass ? -next : next;
+  finished = !moves(cells,turn).length;
+  const {black,white} = render();
+  if (finished) {
+    const winner = Math.sign(black-white);
+    const humanWin = winner!==0 && (local() || winner===humanSide);
+    const result = !winner ? 'Draw.' : local() ? playerName(winner)+' wins.' : humanWin ? 'You win!' : 'Computer wins.';
+    if (!awarded && humanWin) {
+      awarded = coinReward;
+      updateBalance(awarded);
+    }
+    status.textContent = result+(awarded?' +'+awarded+' simulated coins.':'');
+    refreshFullscreenHud();
+    return;
+  }
+  status.textContent = (pass ? (next===1?'Black passes. ':'White passes. ') : '')+(local() ? playerName(turn)+' to move.' : humanTurn()?'Your turn.':playerName(turn)+' is thinking…');
+  refreshFullscreenHud();
+  scheduleComputer();
+}
+function reset() {
+  clearTimeout(timer);
+  history = [];
+  moveLog = [];
+  reviewIndex = null;
+  awarded = 0;
+  updateBalance();
+  lastMove = undefined;
+  flippedNow = [];
+  document.querySelector('#names').hidden = !local();
+  document.querySelector('#level-row').hidden = local();
+  document.querySelector('#side-picker').hidden = local();
+  cells = Array(64).fill(0);
+  cells[27] = cells[36] = -1;
+  cells[28] = cells[35] = 1;
+  opening = cells.slice();
+  advance(1);
+}
+undo.addEventListener('click',() => {
+  if (reviewIndex!==null || !history.length) return;
+  clearTimeout(timer);
+  const snapshot = history.pop();
+  if (awarded) { updateBalance(-awarded); awarded = 0; }
+  cells = snapshot.cells;
+  lastMove = snapshot.lastMove;
+  moveLog.length = snapshot.moves;
+  flippedNow = [];
+  advance(snapshot.turn);
+});
+function changeMode(next) {
+  if (gameMode===next) return;
+  gameMode = next;
+  computerMode.setAttribute('aria-pressed',String(!local()));
+  localMode.setAttribute('aria-pressed',String(local()));
+  reset();
+}
+function changeSide(side) {
+  if (local() || humanSide===side) return;
+  humanSide = side;
+  playBlack.setAttribute('aria-pressed',String(side===1));
+  playWhite.setAttribute('aria-pressed',String(side===-1));
+  reset();
+}
+playBlack.addEventListener('click',() => changeSide(1));
+playWhite.addEventListener('click',() => changeSide(-1));
+computerMode.addEventListener('click',() => changeMode('computer'));
+localMode.addEventListener('click',() => changeMode('local'));
+for (const input of [blackName,whiteName]) input.addEventListener('input',() => {
+  renderNames();
+  renderMoves();
+  if (!finished && local()) status.textContent = playerName(turn)+' to move.';
+});
+document.querySelector('#restart').addEventListener('click',reset);
+function scheduleComputer() {
+  clearTimeout(timer);
+  if (reviewIndex===null && !finished && !humanTurn() && strategyBook.hidden) timer = setTimeout(computerMove,360);
+}
+function showPage(moveFocus) {
+  const champions = window.location.hash==='#champions';
+  const reading = champions || window.location.hash==='#strategy';
+  if (reading) lastBookLink = champions ? championsLink : strategyLink;
+  if (reading && expandedBoard) toggleFullscreen();
+  gamePage.hidden = reading;
+  strategyBook.hidden = !reading;
+  scheduleComputer();
+  if (moveFocus) {
+    if (reading) document.querySelector(champions?'#champions-title':'#book-title').focus();
+    else lastBookLink.focus();
+  }
+}
+window.addEventListener('hashchange',() => showPage(true));
+reset();
+showPage(Boolean(window.location.hash));
+</script>
+</html>

@@ -107,6 +107,7 @@
 <a class="support-button" href="/future-profits.html">Future Profit Potential</a>
 <a class="support-button" href="/investors.html">Investor Relations</a></div><div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:100%"><a class="support-button" style="display:inline-block;background:#1757bd;color:#fff;padding:8px 12px;border-radius:6px;text-decoration:none;font-weight:600" href="/arcade.html" target="_blank" rel="noopener">🎮 Forever Arcade</a>
 <a class="support-button" style="background:#174e81;color:white;" href="/membership.html">Membership — Standard / Ultra</a>
+<a id="reversi-link" class="support-button" href="/reversi" target="_blank" rel="noopener" style="display:none;background:#1757bd;color:white">Play Reversi</a>
 <a id="elite-bible-link" class="support-button" href="/owner-bible" target="_blank" rel="noopener" style="display:none;background:#1757bd;color:white">Elite Bible Study</a></div></div>
       </div>
       <nav class="page-nav">
@@ -533,5 +534,12 @@
   <script src="app.js?v=20260827a"></script>
   <script src="/global-nav.js"></script>
   <script src="/writing-check.js"></script>
-<script>fetch('/owner-bible-access',{cache:'no-store'}).then(r=>r.json()).then(d=>{if(d.allowed===true)document.getElementById('elite-bible-link').style.display='inline-block'}).catch(()=>{});</script><script>fetch('/ultra-bible-access',{cache:'no-store'}).then(r=>{if(!r.ok)return;return r.json()}).then(d=>{if(!d||!d.allowed)return;const owner=document.getElementById('elite-bible-link');if(!owner)return;const a=owner.cloneNode(true);a.id='ultra-bible-link';a.href='/ultra-bible';a.style.display='inline-block';owner.after(a)}).catch(()=>{});</script></body>
+<script>fetch('/owner-bible-access',{cache:'no-store'}).then(r=>r.json()).then(d=>{if(d.allowed===true)document.getElementById('elite-bible-link').style.display='inline-block'}).catch(()=>{});</script><script>fetch('/ultra-bible-access',{cache:'no-store'}).then(r=>{if(!r.ok)return;return r.json()}).then(d=>{if(!d||!d.allowed)return;const owner=document.getElementById('elite-bible-link');if(!owner)return;const a=owner.cloneNode(true);a.id='ultra-bible-link';a.href='/ultra-bible';a.style.display='inline-block';owner.after(a)}).catch(()=>{});</script><script>
+  fetch('/reversi-access', { cache: 'no-store' })
+    .then(response => response.ok ? response.json() : null)
+    .then(access => {
+      if (access?.allowed === true) document.getElementById('reversi-link').style.display = 'inline-block';
+    })
+    .catch(() => {});
+</script></body>
 </html>
