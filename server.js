@@ -305,11 +305,18 @@ async function initDatabase() {
     page_number TEXT NOT NULL DEFAULT '',
     entry_id INTEGER,
     entry_title TEXT NOT NULL DEFAULT '',
-    entry_date TEXT NOT NULL DEFAULT ''
+    entry_date TEXT NOT NULL DEFAULT '',
+    front_image TEXT NOT NULL DEFAULT '',
+    back_image TEXT NOT NULL DEFAULT ''
   )`);
   const flashcardColumns = await dbAll('PRAGMA table_info(flashcards)');
   if (!flashcardColumns.some(column => column.name === 'subject')) {
     await dbRun("ALTER TABLE flashcards ADD COLUMN subject TEXT NOT NULL DEFAULT ''");
+  }
+  for (const column of ['front_image', 'back_image']) {
+    if (!flashcardColumns.some(item => item.name === column)) {
+      await dbRun("ALTER TABLE flashcards ADD COLUMN " + column + " TEXT NOT NULL DEFAULT ''");
+    }
   }
   await dbRun(`CREATE TABLE IF NOT EXISTS drafts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1200,11 +1207,33 @@ app.use('/api/flashcards', (req, res, next) => {
 
 app.get('/api/flashcards', async (req, res) => {
   try {
-    res.json(await dbAll('SELECT id, front, back, subject, book_title, author, page_number, entry_id, entry_title, entry_date FROM flashcards WHERE user_id = ? ORDER BY id', [req._userSession.userId]));
+    res.json(await dbAll("SELECT id, front, back, subject, book_title, author, page_number, entry_id, entry_title, entry_date, front_image <> '' AS has_front_image, back_image <> '' AS has_back_image FROM flashcards WHERE user_id = ? ORDER BY id", [req._userSession.userId]));
   } catch {
     res.status(500).json({ error: 'Failed to load flashcards.' });
   }
 });
+
+app.get('/api/flashcards/:id/image/:side', async (req, res) => {
+  const column = { front: 'front_image', back: 'back_image' }[req.params.side];
+  const id = Number(req.params.id);
+  if (!['front_image', 'back_image'].includes(column) || !Number.isSafeInteger(id) || id < 1) return res.sendStatus(404);
+  try {
+    const row = await dbGet('SELECT ' + column + ' AS image FROM flashcards WHERE id = ? AND user_id = ?', [id, req._userSession.userId]);
+    if (!row?.image) return res.sendStatus(404);
+    res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+    res.type('image/jpeg').send(Buffer.from(row.image, 'base64'));
+  } catch {
+    res.sendStatus(503);
+  }
+});
+
+function validFlashcardImage(value) {
+  if (value === undefined || value === '') return true;
+  if (typeof value !== 'string' || value.length > 260000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return false;
+  const bytes = Buffer.from(value, 'base64');
+  return bytes.length > 4 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 &&
+    bytes[bytes.length - 2] === 255 && bytes[bytes.length - 1] === 217;
+}
 
 async function saveFlashcard(req, res) {
   if (!req.is('application/json')) return res.status(415).json({ error: 'This request must be JSON.' });
@@ -1212,6 +1241,9 @@ async function saveFlashcard(req, res) {
   const id = req.params.id === undefined ? null : Number(req.params.id);
   if (id !== null && (!Number.isSafeInteger(id) || id < 1)) return res.sendStatus(404);
   const body = req.body || {};
+  if (![body.frontImage, body.backImage].every(validFlashcardImage)) {
+    return res.status(400).json({ error: 'Choose a supported image within the size limit.' });
+  }
   const limits = { front: 1500, back: 5000, subject: 100, bookTitle: 300, author: 200, pageNumber: 60 };
   const fields = Object.fromEntries(Object.keys(limits).map(key => [key, typeof body[key] === 'string' ? body[key].trim() : '']));
   if (!fields.front || !fields.back || Object.keys(limits).some(key => fields[key].length > limits[key])) {
@@ -1222,7 +1254,7 @@ async function saveFlashcard(req, res) {
     return res.status(400).json({ error: 'Choose a valid saved blog entry.' });
   }
   try {
-    const previous = id === null ? null : await dbGet('SELECT entry_id, entry_title, entry_date, subject FROM flashcards WHERE id = ? AND user_id = ?', [id, userId]);
+    const previous = id === null ? null : await dbGet("SELECT entry_id, entry_title, entry_date, subject, front_image <> '' AS has_front_image, back_image <> '' AS has_back_image FROM flashcards WHERE id = ? AND user_id = ?", [id, userId]);
     if (id !== null && !previous) return res.status(404).json({ error: 'Card not found.' });
     let entryTitle = '', entryDate = '';
     if (entryId !== null) {
@@ -1239,12 +1271,12 @@ async function saveFlashcard(req, res) {
     const values = [fields.front, fields.back, subject, fields.bookTitle, fields.author, fields.pageNumber, entryId, entryTitle, entryDate];
     let savedId = id;
     if (id === null) {
-      const result = await dbRun('INSERT INTO flashcards (user_id, front, back, subject, book_title, author, page_number, entry_id, entry_title, entry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [userId, ...values]);
+      const result = await dbRun('INSERT INTO flashcards (user_id, front, back, subject, book_title, author, page_number, entry_id, entry_title, entry_date, front_image, back_image) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [userId, ...values, body.frontImage || '', body.backImage || '']);
       savedId = Number(result.lastInsertRowid ?? result.lastID);
     } else {
-      await dbRun('UPDATE flashcards SET front = ?, back = ?, subject = ?, book_title = ?, author = ?, page_number = ?, entry_id = ?, entry_title = ?, entry_date = ? WHERE id = ? AND user_id = ?', [...values, id, userId]);
+      await dbRun('UPDATE flashcards SET front = ?, back = ?, subject = ?, book_title = ?, author = ?, page_number = ?, entry_id = ?, entry_title = ?, entry_date = ?, front_image = COALESCE(?, front_image), back_image = COALESCE(?, back_image) WHERE id = ? AND user_id = ?', [...values, body.frontImage ?? null, body.backImage ?? null, id, userId]);
     }
-    res.status(id === null ? 201 : 200).json({ id: savedId, front: fields.front, back: fields.back, subject, book_title: fields.bookTitle, author: fields.author, page_number: fields.pageNumber, entry_id: entryId, entry_title: entryTitle, entry_date: entryDate });
+    res.status(id === null ? 201 : 200).json({ id: savedId, front: fields.front, back: fields.back, subject, book_title: fields.bookTitle, author: fields.author, page_number: fields.pageNumber, entry_id: entryId, entry_title: entryTitle, entry_date: entryDate, has_front_image: body.frontImage === undefined ? Boolean(previous?.has_front_image) : Boolean(body.frontImage), has_back_image: body.backImage === undefined ? Boolean(previous?.has_back_image) : Boolean(body.backImage) });
   } catch {
     res.status(500).json({ error: 'Failed to save flashcard.' });
   }
