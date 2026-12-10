@@ -676,18 +676,11 @@ body:has(.app-shell) .app-shell{z-index:1;}
 @media(max-width:1200px){body:has(.app-shell)::after{width:24px;}body:has(.app-shell) .app-shell{margin-right:24px;}}
 
 
-.blog-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-}
-
 #reversi-link[hidden] {
   display: none;
 }
 
-#reversi-link {
+.header-business-actions #reversi-link {
   background: #1757bd;
   color: #fff;
   font-weight: 700;
@@ -695,8 +688,8 @@ body:has(.app-shell) .app-shell{z-index:1;}
   white-space: nowrap;
 }
 
-#reversi-link:hover,
-#reversi-link:focus-visible {
+.header-business-actions #reversi-link:hover,
+.header-business-actions #reversi-link:focus-visible {
   background: #0c4090;
   color: #fff;
 }
