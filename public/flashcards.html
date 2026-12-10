@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flashcards | My Forever Blog</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#eef3fa;color:#122942;font:16px/1.45 system-ui,sans-serif}
+main{max-width:940px;margin:auto;padding:clamp(14px,4vw,34px)}
+h1{margin:10px 0 16px;font-size:clamp(2rem,6vw,3.3rem);letter-spacing:-.045em}
+h2{margin:0 0 14px;font-size:1.23rem}
+.layout{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+.panel{background:white;border:1px solid #cad8e8;border-radius:12px;padding:16px}
+.controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:13px}
+button,.back{background:#1757bd;color:white;border:0;border-radius:6px;padding:8px 12px;text-decoration:none;font:600 14px system-ui;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #c97213;outline-offset:2px}
+.card{display:block;width:100%;height:245px;color:#142944;background:transparent;border:0;padding:0;perspective:1000px}
+.card-inner{display:block;position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform .42s ease}
+.card.flipped .card-inner{transform:rotateY(180deg)}
+.face{display:flex;flex-direction:column;justify-content:space-between;position:absolute;inset:0;padding:17px;border:1px solid #c38b53;border-radius:12px;background:#fff9eb;box-shadow:0 5px 14px #152b4322;backface-visibility:hidden;text-align:left;overflow:auto}
+.face.answer{transform:rotateY(180deg);background:#edf6ff;border-color:#7190b5}
+.side{color:#465e75;font-size:13px}
+.card-text{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font:500 clamp(1rem,3vw,1.34rem)/1.4 Georgia,serif;margin:10px 0}
+label{display:block;margin:9px 0;font-weight:600;font-size:14px}
+textarea,input,select{display:block;width:100%;margin-top:4px;padding:8px;border:1px solid #9db0c6;border-radius:6px;color:#122942;background:white;font:inherit}
+textarea{resize:vertical}
+fieldset{border:1px solid #cad8e8;border-radius:8px;padding:8px 12px;margin:14px 0}
+legend{font-weight:650}
+#citations{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+#status{min-height:1.45em}
+@media(max-width:700px){.layout{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.card-inner{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/page1">Back to Blog</a>
+  <h1>Flashcards</h1>
+  <div class="layout">
+    <section class="panel" aria-labelledby="study-heading">
+      <h2 id="study-heading">Study cards</h2>
+      <p id="empty">Loading your flashcards…</p>
+      <button id="card" type="button" class="card" aria-label="Flip flashcard" aria-pressed="false" hidden>
+        <span class="card-inner">
+          <span class="face" id="front-face"><span class="side">Front</span><span class="card-text" id="front-text"></span><span class="side">Click to reveal the back</span></span>
+          <span class="face answer" id="back-face" aria-hidden="true"><span class="side">Back</span><span class="card-text" id="back-text"></span><span class="side">Click to return to the front</span></span>
+        </span>
+      </button>
+      <p id="citations" hidden></p>
+      <div class="controls">
+        <button id="previous" type="button" disabled>Previous</button>
+        <span id="count" aria-live="polite"></span>
+        <button id="next" type="button" disabled>Next</button>
+        <button id="edit" type="button" disabled>Edit card</button>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="editor-heading">
+      <h2 id="editor-heading">New card</h2>
+      <form id="editor">
+        <label>Front<textarea id="front" rows="3" maxlength="1500" required placeholder="Question, term, or prompt"></textarea></label>
+        <label>Back<textarea id="back" rows="4" maxlength="5000" required placeholder="Answer or explanation"></textarea></label>
+        <fieldset>
+          <legend>Book citation (optional)</legend>
+          <label>Book title<input id="bookTitle" maxlength="300"></label>
+          <label>Author<input id="author" maxlength="200"></label>
+          <label>Page number<input id="pageNumber" maxlength="60" placeholder="e.g. 42 or 42–44"></label>
+        </fieldset>
+        <label>Saved blog entry (optional)<select id="entryId"><option value="">None</option></select></label>
+        <div class="controls">
+          <button id="save" type="submit" disabled>Save card</button>
+          <button id="cancel" type="button" hidden>Cancel edit</button>
+        </div>
+      </form>
+      <p id="status" role="status"></p>
+    </section>
+  </div>
+</main>
+<script>
+(() => {
+  const el = id => document.getElementById(id);
+  const card = el('card'), editor = el('editor'), entryPicker = el('entryId'), status = el('status');
+  let cards = [], index = 0, editing = null, loaded = false, flipped = false;
+
+  function render() {
+    const current = cards[index];
+    card.hidden = Boolean(!current);
+    el('empty').hidden = Boolean(current);
+    if (!current && loaded) el('empty').textContent = 'Save a card to start studying.';
+    el('count').textContent = current ? (index + 1) + ' of ' + cards.length : '';
+    el('previous').disabled = index <= 0;
+    el('next').disabled = index >= cards.length - 1;
+    el('edit').disabled = !current;
+    if (current) {
+      el('front-text').textContent = current.front;
+      el('back-text').textContent = current.back;
+    }
+    card.classList.toggle('flipped', flipped);
+    card.setAttribute('aria-pressed', String(flipped));
+    card.setAttribute('aria-label', flipped ? 'Back: ' + (current?.back || '') + '. Flip to front' : 'Front: ' + (current?.front || '') + '. Flip to back');
+    el('front-face').setAttribute('aria-hidden', String(flipped));
+    el('back-face').setAttribute('aria-hidden', String(!flipped));
+    const sources = [];
+    if (current && flipped) {
+      const book = [current.book_title, current.author && 'by ' + current.author, current.page_number && 'p. ' + current.page_number].filter(Boolean).join(', ');
+      if (book) sources.push('Book: ' + book);
+      if (current.entry_title) sources.push('Blog entry: ' + [current.entry_title, current.entry_date].filter(Boolean).join(' · '));
+    }
+    el('citations').textContent = sources.join('\n');
+    el('citations').hidden = !sources.length;
+  }
+
+  function show(next) {
+    index = next;
+    flipped = false;
+    render();
+  }
+
+  function newCard() {
+    editing = null;
+    editor.reset();
+    el('editor-heading').textContent = 'New card';
+    el('cancel').hidden = true;
+  }
+
+  card.addEventListener('click', () => { flipped = !flipped; render(); });
+  el('previous').addEventListener('click', () => show(index - 1));
+  el('next').addEventListener('click', () => show(index + 1));
+  el('cancel').addEventListener('click', newCard);
+  el('edit').addEventListener('click', () => {
+    const current = cards[index];
+    editing = current.id;
+    el('front').value = current.front;
+    el('back').value = current.back;
+    el('bookTitle').value = current.book_title;
+    el('author').value = current.author;
+    el('pageNumber').value = current.page_number;
+    if (current.entry_id && !Array.from(entryPicker.options).some(option => option.value === String(current.entry_id))) {
+      entryPicker.add(new Option(current.entry_title || 'Previously linked entry', current.entry_id));
+    }
+    entryPicker.value = current.entry_id ? String(current.entry_id) : '';
+    el('editor-heading').textContent = 'Edit card';
+    el('cancel').hidden = false;
+    el('front').focus();
+  });
+  editor.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!loaded || el('save').disabled) return;
+    const body = Object.fromEntries(['front','back','bookTitle','author','pageNumber','entryId'].map(id => [id, el(id).value.trim()]));
+    const id = editing;
+    el('save').disabled = true;
+    status.textContent = 'Saving…';
+    try {
+      const response = await fetch(id ? '/api/flashcards/' + id : '/api/flashcards', {
+        method: id ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const saved = await response.json();
+      if (!response.ok) throw new Error(saved.error || 'Could not save the card.');
+      const position = cards.findIndex(item => item.id === saved.id);
+      if (position === -1) cards.push(saved);
+      else cards[position] = saved;
+      show(position === -1 ? cards.length - 1 : position);
+      newCard();
+      status.textContent = 'Card saved.';
+    } catch (error) {
+      status.textContent = error.message || 'Could not save the card.';
+    } finally {
+      el('save').disabled = false;
+    }
+  });
+
+  fetch('/api/flashcards', { cache: 'no-store' }).then(async response => {
+    if (!response.ok) throw new Error();
+    cards = await response.json();
+    loaded = true;
+    el('save').disabled = false;
+    render();
+  }).catch(() => { el('empty').textContent = 'Could not load your flashcards. Check that you’re signed in, then refresh.'; });
+
+  fetch('/api/entries?include_archived=true&order=desc', { cache: 'no-store' }).then(async response => {
+    if (!response.ok) throw new Error();
+    for (const entry of await response.json()) {
+      if (entry.source !== 'calendar') {
+        entryPicker.add(new Option([entry.title || 'Untitled blog entry', entry.timestamp].filter(Boolean).join(' · '), entry.id));
+      }
+    }
+  }).catch(() => { entryPicker.options[0].textContent = 'Saved blog entries unavailable'; });
+})();
+</script>
+</body>
+</html>

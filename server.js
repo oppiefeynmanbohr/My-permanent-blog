@@ -294,6 +294,18 @@ async function initDatabase() {
   if (!sessionColumns.some(c => c.name === 'browser_id')) {
     await dbRun('ALTER TABLE user_sessions ADD COLUMN browser_id TEXT NOT NULL DEFAULT ""');
   }
+  await dbRun(`CREATE TABLE IF NOT EXISTS flashcards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    front TEXT NOT NULL,
+    back TEXT NOT NULL,
+    book_title TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL DEFAULT '',
+    page_number TEXT NOT NULL DEFAULT '',
+    entry_id INTEGER,
+    entry_title TEXT NOT NULL DEFAULT '',
+    entry_date TEXT NOT NULL DEFAULT ''
+  )`);
   await dbRun(`CREATE TABLE IF NOT EXISTS drafts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER,
@@ -1174,6 +1186,65 @@ app.delete('/api/finance-records/:id', async (req, res) => {
     res.json({ success: true });
   } catch (err) { res.status(500).json({ error: 'Failed to delete financial record.' }); }
 });
+
+// Flashcards belong to the signed-in account, even on a shared member browser.
+app.use('/api/flashcards', (req, res, next) => {
+  if (!req._userSession) return res.status(401).json({ error: 'Sign in to use flashcards.' });
+  next();
+});
+
+app.get('/api/flashcards', async (req, res) => {
+  try {
+    res.json(await dbAll('SELECT id, front, back, book_title, author, page_number, entry_id, entry_title, entry_date FROM flashcards WHERE user_id = ? ORDER BY id', [req._userSession.userId]));
+  } catch {
+    res.status(500).json({ error: 'Failed to load flashcards.' });
+  }
+});
+
+async function saveFlashcard(req, res) {
+  if (!req.is('application/json')) return res.status(415).json({ error: 'This request must be JSON.' });
+  const userId = req._userSession.userId;
+  const id = req.params.id === undefined ? null : Number(req.params.id);
+  if (id !== null && (!Number.isSafeInteger(id) || id < 1)) return res.sendStatus(404);
+  const body = req.body || {};
+  const limits = { front: 1500, back: 5000, bookTitle: 300, author: 200, pageNumber: 60 };
+  const fields = Object.fromEntries(Object.keys(limits).map(key => [key, typeof body[key] === 'string' ? body[key].trim() : '']));
+  if (!fields.front || !fields.back || Object.keys(limits).some(key => fields[key].length > limits[key])) {
+    return res.status(400).json({ error: 'Enter both sides of the card and keep each field within its length limit.' });
+  }
+  const entryId = body.entryId === '' || body.entryId == null ? null : Number(body.entryId);
+  if (entryId !== null && (!Number.isSafeInteger(entryId) || entryId < 1)) {
+    return res.status(400).json({ error: 'Choose a valid saved blog entry.' });
+  }
+  try {
+    const previous = id === null ? null : await dbGet('SELECT entry_id, entry_title, entry_date FROM flashcards WHERE id = ? AND user_id = ?', [id, userId]);
+    if (id !== null && !previous) return res.status(404).json({ error: 'Card not found.' });
+    let entryTitle = '', entryDate = '';
+    if (entryId !== null) {
+      const entry = await dbGet("SELECT title, timestamp FROM entries WHERE id = ? AND deleted = 0 AND (user_id = ? OR (user_id IS NULL AND browser_id = ? AND browser_id <> ''))", [entryId, userId, getBrowserIdFromRequest(req)]);
+      if (entry) {
+        entryTitle = entry.title || 'Untitled blog entry';
+        entryDate = entry.timestamp || '';
+      } else if (previous && Number(previous.entry_id) === entryId) {
+        entryTitle = previous.entry_title;
+        entryDate = previous.entry_date;
+      } else return res.status(400).json({ error: 'That saved blog entry is unavailable.' });
+    }
+    const values = [fields.front, fields.back, fields.bookTitle, fields.author, fields.pageNumber, entryId, entryTitle, entryDate];
+    let savedId = id;
+    if (id === null) {
+      const result = await dbRun('INSERT INTO flashcards (user_id, front, back, book_title, author, page_number, entry_id, entry_title, entry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [userId, ...values]);
+      savedId = Number(result.lastInsertRowid ?? result.lastID);
+    } else {
+      await dbRun('UPDATE flashcards SET front = ?, back = ?, book_title = ?, author = ?, page_number = ?, entry_id = ?, entry_title = ?, entry_date = ? WHERE id = ? AND user_id = ?', [...values, id, userId]);
+    }
+    res.status(id === null ? 201 : 200).json({ id: savedId, front: fields.front, back: fields.back, book_title: fields.bookTitle, author: fields.author, page_number: fields.pageNumber, entry_id: entryId, entry_title: entryTitle, entry_date: entryDate });
+  } catch {
+    res.status(500).json({ error: 'Failed to save flashcard.' });
+  }
+}
+app.post('/api/flashcards', saveFlashcard);
+app.patch('/api/flashcards/:id', saveFlashcard);
 
 // ── Draft Routes ───────────────────────────────────────────────────────────
 

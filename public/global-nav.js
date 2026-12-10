@@ -47,6 +47,15 @@ function mountPrintBlogsLink(){
 function init(){
 mountBlogMusicControl();
 mountPrintBlogsLink();
+const pageNav=document.querySelector('.app-shell .page-nav');
+if(pageNav&&/^\/(?:page[1-6](?:\.html)?\/?)?$/i.test(window.location.pathname)&&!document.getElementById('flashcards-nav')){
+  const flashcards=document.createElement('a');
+  flashcards.id='flashcards-nav';
+  flashcards.className='page-button';
+  flashcards.href='/flashcards.html';
+  flashcards.textContent='Flashcards';
+  pageNav.append(flashcards);
+}
 if(!document.querySelector('.app-shell')||document.getElementById('blog-side-clock'))return;
 const el=document.createElement('aside');el.id='blog-side-clock';el.setAttribute('aria-label','Local date and time');
 el.style.cssText='position:fixed;left:0;top:110px;width:max(0px,calc((100vw - 1120px)/2));padding:8px 4px;box-sizing:border-box;text-align:center;color:white;pointer-events:none;z-index:1;font-family:Georgia,serif;text-shadow:0 2px 8px #000;';
