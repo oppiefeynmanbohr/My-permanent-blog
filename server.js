@@ -382,6 +382,7 @@ async function bibleOwner(req) {
   const configured=String(process.env.OWNER_EMAIL||'').trim().toLowerCase();
   return (configured && email===configured) || (String(account.id)==='4' && email==='lkroby@liberty.edu' && String(account.username).trim().toLowerCase()===email) || ['oppiefeynmanbohr@gmail.com','lkroby@yahoo.com','dickfeynman5252@hotmail.com'].includes(email);
 }
+app.get('/owner-bible-diagnostics', bibleGuard, (req,res)=>{res.set('Cache-Control','no-store');res.json({serviceName:process.env.RENDER_SERVICE_NAME||null,serviceId:process.env.RENDER_SERVICE_ID||null,renderHostname:process.env.RENDER_EXTERNAL_HOSTNAME||null,commit:process.env.RENDER_GIT_COMMIT||null,azureKeyPresent:Boolean(String(process.env.AZURE_SPEECH_KEY||'').trim()),azureRegionPresent:Boolean(String(process.env.AZURE_SPEECH_REGION||'').trim())});});
 app.get('/owner-bible-access',async(req,res)=>{res.set('Cache-Control','no-store');try{res.json({allowed:!!(await bibleOwner(req))});}catch(e){res.json({allowed:false});}});
 async function bibleGuard(req,res,next){res.set('Cache-Control','no-store');try{if(!(await bibleOwner(req)))return res.sendStatus(403);next();}catch(e){res.sendStatus(503);}}
 app.get('/owner-bible',bibleGuard,(req,res)=>res.sendFile(path.join(__dirname,'owner-bible.html')));
