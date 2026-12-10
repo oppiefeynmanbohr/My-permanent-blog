@@ -98,7 +98,10 @@
     <header>
       <div class="header-top" style="flex-wrap:wrap;overflow:visible">
         <div>
-          <h1 id="blog-title-display">Your Personal Blog</h1>
+          <div class="blog-title-row">
+            <h1 id="blog-title-display">Your Personal Blog</h1>
+            <a id="reversi-link" class="support-button" href="/reversi" target="_blank" rel="noopener" hidden>REVERSI</a>
+          </div>
           <p class="subtitle">Blog Page 1</p>
           <input id="blog-title-input" class="blog-title-input" type="text" placeholder="Type your blog name" />
         </div>
@@ -107,7 +110,6 @@
 <a class="support-button" href="/future-profits.html">Future Profit Potential</a>
 <a class="support-button" href="/investors.html">Investor Relations</a></div><div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:100%"><a class="support-button" style="display:inline-block;background:#1757bd;color:#fff;padding:8px 12px;border-radius:6px;text-decoration:none;font-weight:600" href="/arcade.html" target="_blank" rel="noopener">🎮 Forever Arcade</a>
 <a class="support-button" style="background:#174e81;color:white;" href="/membership.html">Membership — Standard / Ultra</a>
-<a id="reversi-link" class="support-button" href="/reversi" target="_blank" rel="noopener" style="display:none;background:#1757bd;color:white">Play Reversi</a>
 <a id="elite-bible-link" class="support-button" href="/owner-bible" target="_blank" rel="noopener" style="display:none;background:#1757bd;color:white">Elite Bible Study</a></div></div>
       </div>
       <nav class="page-nav">
@@ -538,7 +540,7 @@
   fetch('/reversi-access', { cache: 'no-store' })
     .then(response => response.ok ? response.json() : null)
     .then(access => {
-      if (access?.allowed === true) document.getElementById('reversi-link').style.display = 'inline-block';
+      if (access?.allowed === true) document.getElementById('reversi-link').hidden = false;
     })
     .catch(() => {});
 </script></body>
