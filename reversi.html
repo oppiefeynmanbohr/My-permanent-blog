@@ -136,7 +136,7 @@ summary{color:var(--ink);font-weight:650;cursor:pointer}
 #game-page.board-fullscreen:has(.music-player:not([hidden])) .board-panel{width:min(100%,max(210px,calc(100dvh - 215px)))}
 </style>
 <main id="game-page">
-  <header><h1>Reversi</h1><div class="header-actions"><a class="book-button" href="#strategy" id="strategy-link">Strategy</a><a class="book-button" href="#champions" id="champions-link">Champions</a><button class="book-button" id="fullscreen" type="button" aria-pressed="false">Full screen</button><button class="book-button" id="add-music" type="button">Add music</button><button id="restart">New game</button></div></header>
+  <header><h1>Reversi</h1><div class="header-actions"><a class="book-button" href="/page1">Back to Blog</a><a class="book-button" href="#strategy" id="strategy-link">Strategy</a><a class="book-button" href="#champions" id="champions-link">Champions</a><button class="book-button" id="fullscreen" type="button" aria-pressed="false">Full screen</button><button class="book-button" id="add-music" type="button">Add music</button><button id="restart">New game</button></div></header>
   <input id="music-file" type="file" multiple accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus" hidden>
   <div class="music-player" id="music-player" hidden>
     <span id="music-track" aria-live="polite"></span>
@@ -215,7 +215,7 @@ summary{color:var(--ink);font-weight:650;cursor:pointer}
   </div>
 </main>
 <main id="strategy-book" hidden>
-  <header><h1 tabindex="-1" id="book-title">Reversi Strategy Book</h1><a class="book-button" href="#" id="return-game">Back to game</a></header>
+  <header><h1 tabindex="-1" id="book-title">Reversi Strategy Book</h1><div class="header-actions"><a class="book-button" href="#" id="return-game">Back to game</a><a class="book-button" href="/page1">Back to Blog</a></div></header>
   <p>Use this guide to choose moves from the opening through the last empty squares. Board references use column letters and row numbers, just like the game.</p>
 
   <article>
