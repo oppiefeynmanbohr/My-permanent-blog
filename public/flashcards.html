@@ -108,6 +108,17 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   overflow: auto;
 }
 .face.answer { transform: rotateY(180deg); background: #edf5fd; border-color: #9dbad9; }
+.answer-footer { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 15px; margin-top: auto; padding-top: 12px; }
+.book-reference {
+  margin-left: auto;
+  max-width: min(100%, 32rem);
+  color: var(--ink);
+  font: 750 clamp(.96rem, 2vw, 1.25rem)/1.35 var(--sans);
+  text-align: right;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .side { color: var(--muted); font: 650 14px/1.4 var(--sans); }
 .card-text {
   display: block;
@@ -182,7 +193,7 @@ legend,.photo-editor summary { font-weight: 700; }
       <button id="card" type="button" class="card" aria-label="Flip flashcard" aria-pressed="false" hidden>
         <span class="card-inner">
           <span class="face" id="front-face"><span class="side">Front</span><span class="card-text" id="front-text"></span><img id="front-photo" class="card-image" alt="Flashcard image on the front" referrerpolicy="no-referrer" hidden><span class="photo-failure" id="front-photo-error" hidden>Image couldn’t load. Use Edit card to replace the link or upload a file.</span><span class="side">Click to reveal the back</span></span>
-          <span class="face answer" id="back-face" aria-hidden="true"><span class="side">Back</span><span class="card-text" id="back-text"></span><img id="back-photo" class="card-image" alt="Flashcard image on the back" referrerpolicy="no-referrer" hidden><span class="photo-failure" id="back-photo-error" hidden>Image couldn’t load. Use Edit card to replace the link or upload a file.</span><span class="side">Click to return to the front</span></span>
+          <span class="face answer" id="back-face" aria-hidden="true"><span class="side">Back</span><span class="card-text" id="back-text"></span><img id="back-photo" class="card-image" alt="Flashcard image on the back" referrerpolicy="no-referrer" hidden><span class="photo-failure" id="back-photo-error" hidden>Image couldn’t load. Use Edit card to replace the link or upload a file.</span><span class="answer-footer"><span class="side">Click to return to the front</span><strong class="book-reference" id="book-reference" hidden></strong></span></span>
         </span>
       </button>
       <p id="citations" hidden></p>
@@ -483,14 +494,15 @@ legend,.photo-editor summary { font-weight: 700; }
     card.setAttribute('aria-label', flipped ? 'Back: ' + (current?.back || '') + '. Flip to front' : 'Front: ' + (current?.front || '') + '. Flip to back');
     el('front-face').setAttribute('aria-hidden', String(flipped));
     el('back-face').setAttribute('aria-hidden', String(!flipped));
-    const sources = [];
-    if (current && flipped) {
-      const book = [current.book_title, current.author && 'by ' + current.author, current.page_number && 'p. ' + current.page_number].filter(Boolean).join(', ');
-      if (book) sources.push('Book: ' + book);
-      if (current.entry_title) sources.push('Blog entry: ' + [current.entry_title, current.entry_date].filter(Boolean).join(' · '));
-    }
-    el('citations').textContent = sources.join('\n');
-    el('citations').hidden = !sources.length;
+    const reference = el('book-reference');
+    const authorAndPage = [current?.author, current?.page_number && 'p. ' + current.page_number].filter(Boolean).join(' · ');
+    reference.textContent = [current?.book_title, authorAndPage].filter(Boolean).join('\n');
+    reference.hidden = !reference.textContent;
+    const blogCitation = flipped && current?.entry_title
+      ? 'Blog entry: ' + [current.entry_title, current.entry_date].filter(Boolean).join(' · ')
+      : '';
+    el('citations').textContent = blogCitation;
+    el('citations').hidden = !blogCitation;
   }
 
   function show(next) {
