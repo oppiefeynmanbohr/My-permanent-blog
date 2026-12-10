@@ -447,19 +447,23 @@ async function hasPaidMembership(req, res) {
   return false;
 }
 
+async function canPlayReversi(req, res) {
+  return (await hasPaidMembership(req, res)) || Boolean(await bibleOwner(req));
+}
+
 app.get('/reversi-access', async (req, res) => {
-  res.set('Cache-Control', 'no-store');
+  res.set('Cache-Control', 'private, no-store');
   try {
-    res.json({ allowed: await hasPaidMembership(req, res) });
+    res.json({ allowed: await canPlayReversi(req, res) });
   } catch {
     res.status(503).json({ allowed: false });
   }
 });
 
 app.get('/reversi', async (req, res) => {
-  res.set('Cache-Control', 'no-store');
+  res.set('Cache-Control', 'private, no-store');
   try {
-    if (!(await hasPaidMembership(req, res))) return res.redirect('/membership.html');
+    if (!(await canPlayReversi(req, res))) return res.redirect('/membership.html');
     res.sendFile(path.join(__dirname, 'reversi.html'));
   } catch {
     res.status(503).send('Membership verification unavailable. Please try again.');
