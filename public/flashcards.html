@@ -37,16 +37,30 @@ legend{font-weight:650}
 .stack{background:#dbe7f6;color:#122942;border:1px solid #a9bdd7;text-align:left;overflow-wrap:anywhere;max-width:100%}
 .stack[aria-pressed="true"]{background:#1757bd;color:white;border-color:#1757bd}
 #study-heading{overflow-wrap:anywhere}
+#slideshow-help{margin:0 0 9px;color:#435d78;font-size:14px}
+#study-panel.presenting{
+  position:fixed;inset:0;z-index:10;overflow:auto;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:clamp(10px,3vw,26px);background:#eef3fa;border:0;border-radius:0;
+}
+#study-panel.presenting .card{width:min(100%,950px);height:clamp(140px,57dvh,620px)}
+#study-panel.presenting .face{padding:clamp(12px,3vw,32px)}
+#study-panel.presenting .card-text{font-size:clamp(1.15rem,3.6vw,2.7rem)}
+#study-panel.presenting .controls{justify-content:center}
+#study-panel.presenting #citations{width:min(100%,950px);max-height:14dvh;overflow:auto;margin:7px 0 0}
+#study-panel.presenting #edit{display:none}
+@media(max-height:520px){#study-panel.presenting{justify-content:flex-start}}
 </style>
 </head>
 <body>
 <main>
-  <a class="back" href="/page1">Back to Blog</a>
+  <a id="blog-return" class="back" href="/page1">Back to Blog</a>
   <h1>Flashcards</h1>
   <div id="stacks" role="group" aria-label="Subject stacks"></div>
   <div class="layout">
-    <section class="panel" aria-labelledby="study-heading">
+    <section id="study-panel" class="panel" aria-labelledby="study-heading">
       <h2 id="study-heading">Study cards</h2>
+      <p id="slideshow-help" hidden>← Previous · → Next · Space flips · Esc exits</p>
       <p id="empty">Loading your flashcards…</p>
       <button id="card" type="button" class="card" aria-label="Flip flashcard" aria-pressed="false" hidden>
         <span class="card-inner">
@@ -60,9 +74,10 @@ legend{font-weight:650}
         <span id="count" aria-live="polite"></span>
         <button id="next" type="button" disabled>Next</button>
         <button id="edit" type="button" disabled>Edit card</button>
+        <button id="slideshow" type="button" aria-pressed="false" disabled>Full-screen slideshow</button>
       </div>
     </section>
-    <section class="panel" aria-labelledby="editor-heading">
+    <section id="editor-panel" class="panel" aria-labelledby="editor-heading">
       <h2 id="editor-heading">New card</h2>
       <form id="editor">
         <label>Subject<input id="subject" maxlength="100" list="subjects" placeholder="e.g. Biology, Literature, or Russian"></label>
@@ -90,6 +105,54 @@ legend{font-weight:650}
   const el = id => document.getElementById(id);
   const card = el('card'), editor = el('editor'), entryPicker = el('entryId'), status = el('status');
   let cards = [], index = 0, editing = null, loaded = false, flipped = false, activeStack = null;
+  const studyPanel = el('study-panel'), slideshow = el('slideshow');
+  let presenting = false;
+
+  function setPresentation(active, restoreFocus = false) {
+    presenting = active;
+    studyPanel.classList.toggle('presenting', active);
+    slideshow.textContent = active ? 'Exit slideshow' : 'Full-screen slideshow';
+    slideshow.setAttribute('aria-pressed', String(active));
+    el('slideshow-help').hidden = !active;
+    for (const id of ['stacks','editor-panel','blog-return']) el(id).inert = active;
+    if (restoreFocus) slideshow.focus();
+  }
+
+  async function toggleSlideshow() {
+    if (presenting) {
+      if (document.fullscreenElement === studyPanel && document.exitFullscreen) {
+        try { await document.exitFullscreen(); } catch { return; }
+      }
+      setPresentation(false, true);
+      return;
+    }
+    setPresentation(true);
+    if (studyPanel.requestFullscreen) {
+      try { await studyPanel.requestFullscreen(); }
+      catch { /* Use the expanded view when browser fullscreen is unavailable. */ }
+    }
+    if (presenting) card.focus();
+  }
+
+  slideshow.addEventListener('click', toggleSlideshow);
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement === studyPanel) setPresentation(true);
+    else if (presenting) setPresentation(false, true);
+  });
+  document.addEventListener('keydown', event => {
+    if (!presenting || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Escape' && !document.fullscreenElement) {
+      event.preventDefault();
+      setPresentation(false, true);
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      const next = index + (event.key === 'ArrowRight' ? 1 : -1);
+      if (next >= 0 && next < visibleCards().length) show(next);
+    } else if (event.code === 'Space' && event.target === card) {
+      event.preventDefault();
+      if (!event.repeat) { flipped = !flipped; render(); }
+    }
+  });
   const subjectName = item => item.subject?.trim().replace(/\s+/g, ' ') || 'General';
   const subjectKey = item => subjectName(item).toLowerCase();
   const visibleCards = () => activeStack === null ? cards : cards.filter(item => subjectKey(item) === activeStack);
@@ -139,6 +202,7 @@ legend{font-weight:650}
     el('previous').disabled = index <= 0;
     el('next').disabled = index >= deck.length - 1;
     el('edit').disabled = !current;
+    slideshow.disabled = !current;
     if (current) {
       el('front-text').textContent = current.front;
       el('back-text').textContent = current.back;
@@ -173,8 +237,14 @@ legend{font-weight:650}
   }
 
   card.addEventListener('click', () => { flipped = !flipped; render(); });
-  el('previous').addEventListener('click', () => show(index - 1));
-  el('next').addEventListener('click', () => show(index + 1));
+  el('previous').addEventListener('click', () => {
+    show(index - 1);
+    if (presenting) card.focus();
+  });
+  el('next').addEventListener('click', () => {
+    show(index + 1);
+    if (presenting) card.focus();
+  });
   el('cancel').addEventListener('click', newCard);
   el('edit').addEventListener('click', () => {
     const current = visibleCards()[index];
