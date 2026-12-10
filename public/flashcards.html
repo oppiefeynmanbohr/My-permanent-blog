@@ -33,12 +33,17 @@ legend{font-weight:650}
 #status{min-height:1.45em}
 @media(max-width:700px){.layout{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.card-inner{transition:none}}
+#stacks{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.stack{background:#dbe7f6;color:#122942;border:1px solid #a9bdd7;text-align:left;overflow-wrap:anywhere;max-width:100%}
+.stack[aria-pressed="true"]{background:#1757bd;color:white;border-color:#1757bd}
+#study-heading{overflow-wrap:anywhere}
 </style>
 </head>
 <body>
 <main>
   <a class="back" href="/page1">Back to Blog</a>
   <h1>Flashcards</h1>
+  <div id="stacks" role="group" aria-label="Subject stacks"></div>
   <div class="layout">
     <section class="panel" aria-labelledby="study-heading">
       <h2 id="study-heading">Study cards</h2>
@@ -60,6 +65,8 @@ legend{font-weight:650}
     <section class="panel" aria-labelledby="editor-heading">
       <h2 id="editor-heading">New card</h2>
       <form id="editor">
+        <label>Subject<input id="subject" maxlength="100" list="subjects" placeholder="e.g. Biology, Literature, or Russian"></label>
+        <datalist id="subjects"></datalist>
         <label>Front<textarea id="front" rows="3" maxlength="1500" required placeholder="Question, term, or prompt"></textarea></label>
         <label>Back<textarea id="back" rows="4" maxlength="5000" required placeholder="Answer or explanation"></textarea></label>
         <fieldset>
@@ -82,16 +89,55 @@ legend{font-weight:650}
 (() => {
   const el = id => document.getElementById(id);
   const card = el('card'), editor = el('editor'), entryPicker = el('entryId'), status = el('status');
-  let cards = [], index = 0, editing = null, loaded = false, flipped = false;
+  let cards = [], index = 0, editing = null, loaded = false, flipped = false, activeStack = null;
+  const subjectName = item => item.subject?.trim().replace(/\s+/g, ' ') || 'General';
+  const subjectKey = item => subjectName(item).toLowerCase();
+  const visibleCards = () => activeStack === null ? cards : cards.filter(item => subjectKey(item) === activeStack);
+
+  function renderStacks() {
+    const subjects = new Map();
+    for (const item of cards) {
+      const key = subjectKey(item);
+      if (subjects.has(key)) subjects.get(key).count++;
+      else subjects.set(key, { name: subjectName(item), count: 1 });
+    }
+    const groups = [...subjects].sort((a, b) => a[1].name.localeCompare(b[1].name));
+    const stacks = el('stacks'), options = el('subjects');
+    for (const child of Array.from(stacks.children)) {
+      const group = child.dataset.stack;
+      if (group && !subjects.has(group)) child.remove();
+    }
+    for (const [key, group] of [[null, { name: 'All cards', count: cards.length }], ...groups]) {
+      let button = Array.from(stacks.children).find(child => child.dataset.stack === (key || ''));
+      if (!button) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'stack';
+        button.dataset.stack = key || '';
+        button.addEventListener('click', () => {
+          activeStack = key;
+          if (!editing) el('subject').value = key === null ? '' : group.name;
+          renderStacks();
+          show(0);
+        });
+        stacks.append(button);
+      }
+      button.textContent = group.name + ' (' + group.count + ')';
+      button.setAttribute('aria-pressed', String(key === activeStack));
+    }
+    options.replaceChildren(...groups.map(([,group]) => new Option(group.name, group.name)));
+    el('study-heading').textContent = activeStack === null ? 'Study cards' : subjects.get(activeStack)?.name || 'Study cards';
+  }
 
   function render() {
-    const current = cards[index];
+    const deck = visibleCards();
+    const current = deck[index];
     card.hidden = Boolean(!current);
     el('empty').hidden = Boolean(current);
     if (!current && loaded) el('empty').textContent = 'Save a card to start studying.';
-    el('count').textContent = current ? (index + 1) + ' of ' + cards.length : '';
+    el('count').textContent = current ? (index + 1) + ' of ' + deck.length : '';
     el('previous').disabled = index <= 0;
-    el('next').disabled = index >= cards.length - 1;
+    el('next').disabled = index >= deck.length - 1;
     el('edit').disabled = !current;
     if (current) {
       el('front-text').textContent = current.front;
@@ -121,6 +167,7 @@ legend{font-weight:650}
   function newCard() {
     editing = null;
     editor.reset();
+    el('subject').value = activeStack === null ? '' : subjectName(visibleCards()[0] || {});
     el('editor-heading').textContent = 'New card';
     el('cancel').hidden = true;
   }
@@ -130,8 +177,9 @@ legend{font-weight:650}
   el('next').addEventListener('click', () => show(index + 1));
   el('cancel').addEventListener('click', newCard);
   el('edit').addEventListener('click', () => {
-    const current = cards[index];
+    const current = visibleCards()[index];
     editing = current.id;
+    el('subject').value = current.subject || '';
     el('front').value = current.front;
     el('back').value = current.back;
     el('bookTitle').value = current.book_title;
@@ -148,7 +196,7 @@ legend{font-weight:650}
   editor.addEventListener('submit', async event => {
     event.preventDefault();
     if (!loaded || el('save').disabled) return;
-    const body = Object.fromEntries(['front','back','bookTitle','author','pageNumber','entryId'].map(id => [id, el(id).value.trim()]));
+    const body = Object.fromEntries(['front','back','subject','bookTitle','author','pageNumber','entryId'].map(id => [id, el(id).value.trim()]));
     const id = editing;
     el('save').disabled = true;
     status.textContent = 'Saving…';
@@ -163,9 +211,11 @@ legend{font-weight:650}
       const position = cards.findIndex(item => item.id === saved.id);
       if (position === -1) cards.push(saved);
       else cards[position] = saved;
-      show(position === -1 ? cards.length - 1 : position);
+      activeStack = subjectKey(saved);
+      renderStacks();
+      show(visibleCards().findIndex(item => item.id === saved.id));
       newCard();
-      status.textContent = 'Card saved.';
+      status.textContent = 'Card saved to '+subjectName(saved)+'.';
     } catch (error) {
       status.textContent = error.message || 'Could not save the card.';
     } finally {
@@ -178,6 +228,7 @@ legend{font-weight:650}
     cards = await response.json();
     loaded = true;
     el('save').disabled = false;
+    renderStacks();
     render();
   }).catch(() => { el('empty').textContent = 'Could not load your flashcards. Check that you’re signed in, then refresh.'; });
 

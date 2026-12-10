@@ -299,6 +299,7 @@ async function initDatabase() {
     user_id INTEGER NOT NULL REFERENCES users(id),
     front TEXT NOT NULL,
     back TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT '',
     book_title TEXT NOT NULL DEFAULT '',
     author TEXT NOT NULL DEFAULT '',
     page_number TEXT NOT NULL DEFAULT '',
@@ -306,6 +307,10 @@ async function initDatabase() {
     entry_title TEXT NOT NULL DEFAULT '',
     entry_date TEXT NOT NULL DEFAULT ''
   )`);
+  const flashcardColumns = await dbAll('PRAGMA table_info(flashcards)');
+  if (!flashcardColumns.some(column => column.name === 'subject')) {
+    await dbRun("ALTER TABLE flashcards ADD COLUMN subject TEXT NOT NULL DEFAULT ''");
+  }
   await dbRun(`CREATE TABLE IF NOT EXISTS drafts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER,
@@ -1195,7 +1200,7 @@ app.use('/api/flashcards', (req, res, next) => {
 
 app.get('/api/flashcards', async (req, res) => {
   try {
-    res.json(await dbAll('SELECT id, front, back, book_title, author, page_number, entry_id, entry_title, entry_date FROM flashcards WHERE user_id = ? ORDER BY id', [req._userSession.userId]));
+    res.json(await dbAll('SELECT id, front, back, subject, book_title, author, page_number, entry_id, entry_title, entry_date FROM flashcards WHERE user_id = ? ORDER BY id', [req._userSession.userId]));
   } catch {
     res.status(500).json({ error: 'Failed to load flashcards.' });
   }
@@ -1207,7 +1212,7 @@ async function saveFlashcard(req, res) {
   const id = req.params.id === undefined ? null : Number(req.params.id);
   if (id !== null && (!Number.isSafeInteger(id) || id < 1)) return res.sendStatus(404);
   const body = req.body || {};
-  const limits = { front: 1500, back: 5000, bookTitle: 300, author: 200, pageNumber: 60 };
+  const limits = { front: 1500, back: 5000, subject: 100, bookTitle: 300, author: 200, pageNumber: 60 };
   const fields = Object.fromEntries(Object.keys(limits).map(key => [key, typeof body[key] === 'string' ? body[key].trim() : '']));
   if (!fields.front || !fields.back || Object.keys(limits).some(key => fields[key].length > limits[key])) {
     return res.status(400).json({ error: 'Enter both sides of the card and keep each field within its length limit.' });
@@ -1217,7 +1222,7 @@ async function saveFlashcard(req, res) {
     return res.status(400).json({ error: 'Choose a valid saved blog entry.' });
   }
   try {
-    const previous = id === null ? null : await dbGet('SELECT entry_id, entry_title, entry_date FROM flashcards WHERE id = ? AND user_id = ?', [id, userId]);
+    const previous = id === null ? null : await dbGet('SELECT entry_id, entry_title, entry_date, subject FROM flashcards WHERE id = ? AND user_id = ?', [id, userId]);
     if (id !== null && !previous) return res.status(404).json({ error: 'Card not found.' });
     let entryTitle = '', entryDate = '';
     if (entryId !== null) {
@@ -1230,15 +1235,16 @@ async function saveFlashcard(req, res) {
         entryDate = previous.entry_date;
       } else return res.status(400).json({ error: 'That saved blog entry is unavailable.' });
     }
-    const values = [fields.front, fields.back, fields.bookTitle, fields.author, fields.pageNumber, entryId, entryTitle, entryDate];
+    const subject = typeof body.subject === 'string' ? fields.subject.replace(/\s+/g, ' ') : (previous?.subject || '');
+    const values = [fields.front, fields.back, subject, fields.bookTitle, fields.author, fields.pageNumber, entryId, entryTitle, entryDate];
     let savedId = id;
     if (id === null) {
-      const result = await dbRun('INSERT INTO flashcards (user_id, front, back, book_title, author, page_number, entry_id, entry_title, entry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [userId, ...values]);
+      const result = await dbRun('INSERT INTO flashcards (user_id, front, back, subject, book_title, author, page_number, entry_id, entry_title, entry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [userId, ...values]);
       savedId = Number(result.lastInsertRowid ?? result.lastID);
     } else {
-      await dbRun('UPDATE flashcards SET front = ?, back = ?, book_title = ?, author = ?, page_number = ?, entry_id = ?, entry_title = ?, entry_date = ? WHERE id = ? AND user_id = ?', [...values, id, userId]);
+      await dbRun('UPDATE flashcards SET front = ?, back = ?, subject = ?, book_title = ?, author = ?, page_number = ?, entry_id = ?, entry_title = ?, entry_date = ? WHERE id = ? AND user_id = ?', [...values, id, userId]);
     }
-    res.status(id === null ? 201 : 200).json({ id: savedId, front: fields.front, back: fields.back, book_title: fields.bookTitle, author: fields.author, page_number: fields.pageNumber, entry_id: entryId, entry_title: entryTitle, entry_date: entryDate });
+    res.status(id === null ? 201 : 200).json({ id: savedId, front: fields.front, back: fields.back, subject, book_title: fields.bookTitle, author: fields.author, page_number: fields.pageNumber, entry_id: entryId, entry_title: entryTitle, entry_date: entryDate });
   } catch {
     res.status(500).json({ error: 'Failed to save flashcard.' });
   }
