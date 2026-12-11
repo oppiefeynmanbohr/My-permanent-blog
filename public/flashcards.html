@@ -206,7 +206,14 @@ legend,.photo-editor summary { font-weight: 700; }
       </div>
     </section>
     <section id="editor-panel" class="panel" aria-labelledby="editor-heading">
-      <h2 id="editor-heading">New card</h2>
+      <details id="private-import" class="photo-editor" hidden>
+<summary>Import Flashcards from ChatGPT</summary>
+<p>Paste a JSON array of cards with front, back, subject, bookTitle, author and optional pageNumber. Cards are saved only to your signed-in account. Up to 100 at a time.</p>
+<label>Flashcard data<textarea id="import-data" rows="7" placeholder='[{"front":"Question","back":"Answer","subject":"Book name","bookTitle":"Book name","author":"Author"}]'></textarea></label>
+<button type="button" id="import-save" disabled>Import flashcards</button>
+<p id="import-status" role="status" aria-live="polite"></p>
+</details>
+<h2 id="editor-heading">New card</h2>
       <form id="editor">
         <label>Subject<input id="subject" maxlength="100" list="subjects" placeholder="e.g. Biology, Literature, or Russian"></label>
         <datalist id="subjects"></datalist>
@@ -605,10 +612,66 @@ legend,.photo-editor summary { font-weight: 700; }
     }
   });
 
+
+  const importButton = el('import-save');
+  let importAllowed = false;
+  fetch('/owner-bible-access', {cache:'no-store'}).then(r => r.ok ? r.json() : {}).then(data => {
+    if (data.allowed === true) {
+      importAllowed = true;
+      el('private-import').hidden = false;
+      importButton.disabled = !loaded;
+    }
+  }).catch(() => {});
+  importButton.addEventListener('click', async () => {
+    if (!loaded || !importAllowed || importButton.disabled) return;
+    const note = el('import-status');
+    let batch;
+    try {
+      const raw = JSON.parse(el('import-data').value);
+      if (!Array.isArray(raw) || raw.length < 1 || raw.length > 100) throw new Error('Paste an array of 1–100 cards.');
+      const limits = {front:1500,back:5000,subject:100,bookTitle:300,author:200,pageNumber:60};
+      batch = raw.map((item,i) => {
+        if (!item || typeof item !== 'object') throw new Error('Invalid card '+(i+1));
+        const body = {};
+        for (const [key,limit] of Object.entries(limits)) {
+          const value = item[key] ?? '';
+          if (typeof value !== 'string' || value.trim().length > limit) throw new Error('Invalid '+key+' on card '+(i+1));
+          body[key] = value.trim();
+        }
+        if (!body.front || !body.back) throw new Error('Card '+(i+1)+' needs both sides.');
+        body.subject = (body.subject || body.bookTitle || 'General').replace(/\\s+/g,' ');
+        if (body.subject.length > 100) throw new Error('Subject too long on card '+(i+1));
+        return body;
+      });
+    } catch(error) { note.textContent = error.message; return; }
+    importButton.disabled = true;
+    let added = 0, skipped = 0;
+    try {
+      for (const body of batch) {
+        if (cards.some(c => c.front === body.front && c.back === body.back && subjectKey(c) === body.subject.toLowerCase())) { skipped++; continue; }
+        const response = await fetch('/api/flashcards', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+        const saved = await response.json();
+        if (!response.ok) throw new Error(saved.error || 'Could not save card.');
+        cards.push(saved);
+        added++;
+        note.textContent = 'Imported '+added+'; skipped '+skipped+' duplicates.';
+      }
+      el('import-data').value = '';
+      note.textContent = 'Complete: '+added+' imported, '+skipped+' duplicates skipped.';
+    } catch(error) {
+      note.textContent = 'Stopped after '+added+' saved: '+error.message+' Retry to skip already saved cards.';
+    } finally {
+      activeStack = null;
+      renderStacks(); show(0);
+      importButton.disabled = false;
+    }
+  });
+
   fetch('/api/flashcards', { cache: 'no-store' }).then(async response => {
     if (!response.ok) throw new Error();
     cards = await response.json();
     loaded = true;
+    importButton.disabled = !importAllowed;
     el('save').disabled = false;
     renderStacks();
     render();
